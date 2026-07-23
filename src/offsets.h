@@ -10,8 +10,7 @@ namespace off {
     // ---- client.dll globals (из offsets.hpp, проверено панелью) ----
     constexpr uintptr_t dwEntityList      = 0x254FE70;
     constexpr uintptr_t dwLocalPlayerPawn = 0x23A5238;
-    constexpr uintptr_t dwViewMatrix      = 0x23AA348;
-
+    constexpr uintptr_t dwViewMatrix = 0x23AA340;  // было 0x23AA348
     // ---- C_BaseEntity ----
     constexpr uintptr_t m_pGameSceneNode  = 0x330;   // CGameSceneNode*
     constexpr uintptr_t m_iHealth         = 0x34C;   // int32
