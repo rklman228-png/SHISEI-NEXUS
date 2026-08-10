@@ -11,7 +11,7 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <PublishTrimmed>false</PublishTrimmed>
-    <StartupObject>WinBridge.BootstrapProgram</StartupObject>
+    <StartupObject>WinBridge.StableBootstrapProgram</StartupObject>
     <AssemblyName>WinBridge</AssemblyName>
     <RootNamespace>WinBridge</RootNamespace>
   </PropertyGroup>
