@@ -22,7 +22,10 @@ struct RootView: View {
             }
             .background(Color(uiColor: .systemBackground))
         }
-        .task { await store.loadDrives() }
+        .task {
+            if store.isConfigured { await store.loadDrives() }
+            else { showSettings = true }
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { Task { await store.upload(urls: urls) } }
@@ -63,7 +66,7 @@ struct SidebarView: View {
                 }
             }
             Section {
-                Button { showSettings = true } label: { Label("Connection", systemImage: "gearshape") }
+                Button { showSettings = true } label: { Label("Connection", systemImage: "network") }
             }
         }
         .navigationTitle("File Explorer")
@@ -248,22 +251,63 @@ struct DriveGrid: View {
 struct SettingsView: View {
     @EnvironmentObject var store: ExplorerStore
     @Environment(\.dismiss) var dismiss
+    @State private var isTesting = false
+    @State private var testResult: String?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Windows PC") {
-                    TextField("Server URL", text: $store.serverURL)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Section("ZeroTier connection") {
+                    TextField("PC ZeroTier IP", text: $store.serverURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
                     SecureField("Access token", text: $store.token)
-                    Text("For access outside your home network, use a stable private-network address such as your Tailscale PC address or your own HTTPS tunnel endpoint.")
-                        .font(.caption).foregroundStyle(.secondary)
+
+                    Text("Run WinBridge.exe on the PC. On first launch it opens pairing.txt. Copy the Server address and Access token from that file. The iPhone and PC must be joined to the same ZeroTier network.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        store.saveConnection()
+                        isTesting = true
+                        testResult = nil
+                        Task {
+                            let ok = await store.testConnection()
+                            testResult = ok ? "Connected to PC" : "Connection failed"
+                            isTesting = false
+                        }
+                    } label: {
+                        HStack {
+                            Label("Test connection", systemImage: "antenna.radiowaves.left.and.right")
+                            Spacer()
+                            if isTesting { ProgressView().controlSize(.small) }
+                        }
+                    }
+                    .disabled(store.serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let testResult {
+                        Text(testResult)
+                            .font(.caption)
+                            .foregroundStyle(testResult == "Connected to PC" ? .green : .red)
+                    }
+                }
+
+                Section("How it works") {
+                    Text("Browsing loads only names, paths, dates, types and sizes from the PC. Files themselves are not copied to the iPhone until you explicitly download them. Upload works the same way in reverse.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Connection")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { store.saveConnection(); dismiss(); Task { await store.loadDrives() } }
+                    Button("Save") {
+                        store.saveConnection()
+                        dismiss()
+                        Task { await store.loadDrives() }
+                    }
+                    .disabled(!store.isConfigured)
                 }
             }
         }
