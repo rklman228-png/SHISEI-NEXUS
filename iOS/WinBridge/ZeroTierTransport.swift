@@ -107,7 +107,7 @@ final class EmbeddedZeroTier {
                 .appendingPathComponent("ZeroTier", isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let initResult = root.path.withCString { zts_init_from_storage($0) }
-            guard initResult == ZTS_ERR_OK else {
+            guard initResult == ZTS_ERR_OK.rawValue else {
                 throw BridgeTransportError.zeroTier("Could not initialize embedded ZeroTier (\(initResult)).")
             }
             _ = zts_init_set_random_port_range(40000, 50000)
@@ -116,7 +116,7 @@ final class EmbeddedZeroTier {
 
         if !started {
             let result = zts_node_start()
-            guard result == ZTS_ERR_OK else {
+            guard result == ZTS_ERR_OK.rawValue else {
                 throw BridgeTransportError.zeroTier("Could not start embedded ZeroTier (\(result)).")
             }
             started = true
@@ -132,7 +132,7 @@ final class EmbeddedZeroTier {
         if joinedNetwork != nwid {
             if let previous = joinedNetwork { _ = zts_net_leave(previous) }
             let result = zts_net_join(nwid)
-            guard result == ZTS_ERR_OK else {
+            guard result == ZTS_ERR_OK.rawValue else {
                 throw BridgeTransportError.zeroTier("Could not join ZeroTier network (\(result)).")
             }
             joinedNetwork = nwid
