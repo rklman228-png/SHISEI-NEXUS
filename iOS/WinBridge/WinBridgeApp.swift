@@ -40,7 +40,7 @@ struct DriveInfo: Codable, Identifiable, Hashable {
 
 @MainActor
 final class ExplorerStore: ObservableObject {
-    @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://127.0.0.1:45123"
+    @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? ""
     @Published var token: String = UserDefaults.standard.string(forKey: "token") ?? ""
     @Published var currentPath: String = ""
     @Published var parentPath: String?
@@ -52,6 +52,11 @@ final class ExplorerStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var tabs: [ExplorerTab] = [ExplorerTab(title: "This PC", path: "")]
     @Published var activeTab = 0
+
+    var isConfigured: Bool {
+        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -67,12 +72,27 @@ final class ExplorerStore: ObservableObject {
     }()
 
     func saveConnection() {
+        serverURL = normalizedServerURL(serverURL)
+        token = token.trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(serverURL, forKey: "serverURL")
         UserDefaults.standard.set(token, forKey: "token")
     }
 
+    func testConnection() async -> Bool {
+        do {
+            let req = try request("/health")
+            let (_, response) = try await session.data(for: req)
+            try validate(response)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
     func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil) throws -> URLRequest {
-        guard var comps = URLComponents(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines) + path) else { throw URLError(.badURL) }
+        let base = normalizedServerURL(serverURL)
+        guard !base.isEmpty, var comps = URLComponents(string: base + path) else { throw URLError(.badURL) }
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
@@ -84,7 +104,9 @@ final class ExplorerStore: ObservableObject {
     }
 
     func loadDrives() async {
-        isLoading = true; errorMessage = nil
+        guard isConfigured else { return }
+        isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
         do {
             let (data, response) = try await session.data(for: request("/api/drives"))
@@ -98,7 +120,8 @@ final class ExplorerStore: ObservableObject {
 
     func open(_ path: String) async {
         guard !path.isEmpty else { await loadDrives(); return }
-        isLoading = true; errorMessage = nil
+        isLoading = true
+        errorMessage = nil
         defer { isLoading = false }
         do {
             let req = try request("/api/list", query: [URLQueryItem(name: "path", value: path)])
@@ -199,6 +222,19 @@ final class ExplorerStore: ObservableObject {
         activeTab = index
         let p = tabs[index].path
         Task { p.isEmpty ? await loadDrives() : await open(p) }
+    }
+
+    private func normalizedServerURL(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return "" }
+        while value.hasSuffix("/") { value.removeLast() }
+        if !value.contains("://") { value = "http://" + value }
+        guard var comps = URLComponents(string: value) else { return value }
+        if comps.port == nil { comps.port = 45123 }
+        comps.path = ""
+        comps.query = nil
+        comps.fragment = nil
+        return comps.string?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? value
     }
 
     private func syncActiveTab(title: String, path: String) {
