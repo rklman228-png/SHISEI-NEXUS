@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 
 @main
 struct WinBridgeApp: App {
@@ -17,10 +18,12 @@ struct RemoteItem: Codable, Identifiable, Hashable {
     let path: String
     let isDirectory: Bool
     let size: Int64?
-    let modified: Date
+    let modifiedUnixMs: Int64
     let `extension`: String
     let hidden: Bool
+
     var id: String { path }
+    var modified: Date { Date(timeIntervalSince1970: Double(modifiedUnixMs) / 1000.0) }
 }
 
 struct DirectoryListing: Codable {
@@ -38,10 +41,18 @@ struct DriveInfo: Codable, Identifiable, Hashable {
     var id: String { name }
 }
 
+private struct PingReply: Codable { let ok: Bool; let machine: String }
+private struct RenameReply: Codable { let path: String }
+private struct DeleteReply: Codable { let ok: Bool }
+
 @MainActor
 final class ExplorerStore: ObservableObject {
-    @Published var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? ""
+    @Published var networkID: String = UserDefaults.standard.string(forKey: "networkID") ?? ""
+    @Published var pcAddress: String = UserDefaults.standard.string(forKey: "pcAddress") ?? ""
     @Published var token: String = UserDefaults.standard.string(forKey: "token") ?? ""
+    @Published var localNodeID: String = ""
+    @Published var connectionStatus: String = "Not connected"
+
     @Published var currentPath: String = ""
     @Published var parentPath: String?
     @Published var items: [RemoteItem] = []
@@ -53,69 +64,81 @@ final class ExplorerStore: ObservableObject {
     @Published var tabs: [ExplorerTab] = [ExplorerTab(title: "This PC", path: "")]
     @Published var activeTab = 0
 
-    var isConfigured: Bool {
-        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+    private let transport = EmbeddedZeroTier.shared
+    private let decoder = JSONDecoder()
+
+    var hasNetworkID: Bool { !networkID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var hasPCPairing: Bool {
+        !pcAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private let session: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 60 * 60
-        return URLSession(configuration: config)
-    }()
-
-    private let decoder: JSONDecoder = {
-        let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
-        return d
-    }()
-
     func saveConnection() {
-        serverURL = normalizedServerURL(serverURL)
+        networkID = normalizeNetworkID(networkID)
+        pcAddress = pcAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        UserDefaults.standard.set(serverURL, forKey: "serverURL")
+        UserDefaults.standard.set(networkID, forKey: "networkID")
+        UserDefaults.standard.set(pcAddress, forKey: "pcAddress")
         UserDefaults.standard.set(token, forKey: "token")
     }
 
-    func testConnection() async -> Bool {
+    func prepareZeroTier() async {
+        guard hasNetworkID else {
+            connectionStatus = "Enter a ZeroTier Network ID"
+            return
+        }
+        connectionStatus = "Starting embedded ZeroTier…"
         do {
-            let req = try request("/health")
-            let (_, response) = try await session.data(for: req)
-            try validate(response)
-            return true
+            localNodeID = try await transport.start(networkID: networkID)
+            connectionStatus = "ZeroTier node \(localNodeID) started"
         } catch {
-            errorMessage = error.localizedDescription
-            return false
+            setError(error)
+            connectionStatus = "ZeroTier start failed"
         }
     }
 
-    func request(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil) throws -> URLRequest {
-        let base = normalizedServerURL(serverURL)
-        guard !base.isEmpty, var comps = URLComponents(string: base + path) else { throw URLError(.badURL) }
-        if !query.isEmpty { comps.queryItems = query }
-        guard let url = comps.url else { throw URLError(.badURL) }
-        var req = URLRequest(url: url)
-        req.httpMethod = method
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        req.httpBody = body
-        return req
+    func connectAndLoad() async {
+        await prepareZeroTier()
+        guard hasNetworkID, hasPCPairing else { return }
+        await loadDrives()
+    }
+
+    func testConnection() async {
+        saveConnection()
+        guard hasNetworkID, hasPCPairing else {
+            errorMessage = "Enter the Network ID, Windows ZeroTier IPv4 address, and WinBridge access token."
+            return
+        }
+        isLoading = true
+        connectionStatus = "Connecting to Windows…"
+        defer { isLoading = false }
+        do {
+            localNodeID = try await transport.start(networkID: networkID)
+            let reply: PingReply = try await requestJSON(BridgeRequestHeader(op: "ping", token: token))
+            connectionStatus = reply.ok ? "Connected to \(reply.machine) via embedded ZeroTier" : "Connection failed"
+        } catch {
+            setError(error)
+            connectionStatus = "Connection failed"
+        }
     }
 
     func loadDrives() async {
-        guard isConfigured else { return }
+        guard hasNetworkID, hasPCPairing else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            let (data, response) = try await session.data(for: request("/api/drives"))
-            try validate(response)
-            drives = try decoder.decode([DriveInfo].self, from: data)
+            localNodeID = try await transport.start(networkID: networkID)
+            drives = try await requestJSON(BridgeRequestHeader(op: "drives", token: token))
             currentPath = ""
+            parentPath = nil
             items = []
+            connectionStatus = "Connected via embedded ZeroTier"
             syncActiveTab(title: "This PC", path: "")
-        } catch { errorMessage = error.localizedDescription }
+        } catch {
+            setError(error)
+            connectionStatus = "Not connected"
+        }
     }
 
     func open(_ path: String) async {
@@ -124,62 +147,75 @@ final class ExplorerStore: ObservableObject {
         errorMessage = nil
         defer { isLoading = false }
         do {
-            let req = try request("/api/list", query: [URLQueryItem(name: "path", value: path)])
-            let (data, response) = try await session.data(for: req)
-            try validate(response)
-            let listing = try decoder.decode(DirectoryListing.self, from: data)
+            let listing: DirectoryListing = try await requestJSON(
+                BridgeRequestHeader(op: "list", token: token, path: path)
+            )
             currentPath = listing.path
             parentPath = listing.parent
             items = listing.items.sorted {
                 if $0.isDirectory != $1.isDirectory { return $0.isDirectory && !$1.isDirectory }
                 return $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
-            syncActiveTab(title: URL(fileURLWithPath: listing.path).lastPathComponent.isEmpty ? listing.path : URL(fileURLWithPath: listing.path).lastPathComponent, path: listing.path)
-        } catch { errorMessage = error.localizedDescription }
+            let title = URL(fileURLWithPath: listing.path).lastPathComponent
+            syncActiveTab(title: title.isEmpty ? listing.path : title, path: listing.path)
+        } catch { setError(error) }
     }
 
     func search() async {
-        guard !currentPath.isEmpty, !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !currentPath.isEmpty, !query.isEmpty else { return }
         isLoading = true
         defer { isLoading = false }
         do {
-            let req = try request("/api/search", query: [URLQueryItem(name: "path", value: currentPath), URLQueryItem(name: "q", value: searchText)])
-            let (data, response) = try await session.data(for: req)
-            try validate(response)
-            items = try decoder.decode([RemoteItem].self, from: data)
-        } catch { errorMessage = error.localizedDescription }
+            let result: [RemoteItem] = try await requestJSON(
+                BridgeRequestHeader(op: "search", token: token, path: currentPath, query: query)
+            )
+            items = result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        } catch { setError(error) }
     }
 
     func download(_ item: RemoteItem) async -> URL? {
         guard !item.isDirectory else { return nil }
         do {
-            let req = try request("/api/download", query: [URLQueryItem(name: "path", value: item.path)])
-            let (temp, response) = try await session.download(for: req)
-            try validate(response)
-            let dst = FileManager.default.temporaryDirectory.appendingPathComponent(item.name)
-            try? FileManager.default.removeItem(at: dst)
-            try FileManager.default.moveItem(at: temp, to: dst)
-            return dst
-        } catch { errorMessage = error.localizedDescription; return nil }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("WinBridge", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let destination = directory.appendingPathComponent(UUID().uuidString + "-" + item.name)
+            _ = try await transport.perform(
+                networkID: networkID,
+                pcAddress: pcAddress,
+                request: BridgeRequestHeader(op: "download", token: token, path: item.path),
+                downloadURL: destination
+            )
+            return destination
+        } catch {
+            setError(error)
+            return nil
+        }
     }
 
     func upload(urls: [URL]) async {
         guard !currentPath.isEmpty else { return }
+        isLoading = true
+        defer { isLoading = false }
         for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let boundary = "Boundary-\(UUID().uuidString)"
-                var body = Data()
-                body.append("--\(boundary)\r\n".data(using: .utf8)!)
-                body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(url.lastPathComponent)\"\r\n".data(using: .utf8)!)
-                body.append("Content-Type: application/octet-stream\r\n\r\n".data(using: .utf8)!)
-                body.append(try Data(contentsOf: url))
-                body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-                let req = try request("/api/upload", method: "POST", query: [URLQueryItem(name: "path", value: currentPath)], body: body, contentType: "multipart/form-data; boundary=\(boundary)")
-                let (_, response) = try await session.data(for: req)
-                try validate(response)
-            } catch { errorMessage = error.localizedDescription }
+                let values = try url.resourceValues(forKeys: [.fileSizeKey])
+                let length = Int64(values.fileSize ?? 0)
+                _ = try await transport.perform(
+                    networkID: networkID,
+                    pcAddress: pcAddress,
+                    request: BridgeRequestHeader(
+                        op: "upload",
+                        token: token,
+                        path: currentPath,
+                        name: url.lastPathComponent,
+                        length: length
+                    ),
+                    uploadURL: url
+                )
+            } catch { setError(error); break }
         }
         await open(currentPath)
     }
@@ -187,21 +223,29 @@ final class ExplorerStore: ObservableObject {
     func createFolder(named name: String) async {
         guard !currentPath.isEmpty else { return }
         do {
-            let data = try JSONEncoder().encode(["parent": currentPath, "name": name])
-            let req = try request("/api/folder", method: "POST", body: data, contentType: "application/json")
-            let (_, response) = try await session.data(for: req)
-            try validate(response)
+            let _: RemoteItem = try await requestJSON(
+                BridgeRequestHeader(op: "folder", token: token, path: currentPath, name: name)
+            )
             await open(currentPath)
-        } catch { errorMessage = error.localizedDescription }
+        } catch { setError(error) }
+    }
+
+    func rename(_ item: RemoteItem, to name: String) async {
+        do {
+            let _: RenameReply = try await requestJSON(
+                BridgeRequestHeader(op: "rename", token: token, path: item.path, name: name)
+            )
+            await open(currentPath)
+        } catch { setError(error) }
     }
 
     func delete(_ item: RemoteItem) async {
         do {
-            let req = try request("/api/item", method: "DELETE", query: [URLQueryItem(name: "path", value: item.path)])
-            let (_, response) = try await session.data(for: req)
-            try validate(response)
+            let _: DeleteReply = try await requestJSON(
+                BridgeRequestHeader(op: "delete", token: token, path: item.path)
+            )
             await open(currentPath)
-        } catch { errorMessage = error.localizedDescription }
+        } catch { setError(error) }
     }
 
     func newTab(path: String = "") {
@@ -211,30 +255,34 @@ final class ExplorerStore: ObservableObject {
     }
 
     func closeTab(_ index: Int) {
-        guard tabs.count > 1 else { return }
+        guard tabs.count > 1, tabs.indices.contains(index) else { return }
         tabs.remove(at: index)
         activeTab = min(activeTab, tabs.count - 1)
-        let p = tabs[activeTab].path
-        Task { p.isEmpty ? await loadDrives() : await open(p) }
+        let path = tabs[activeTab].path
+        Task { path.isEmpty ? await loadDrives() : await open(path) }
     }
 
     func activateTab(_ index: Int) {
+        guard tabs.indices.contains(index) else { return }
         activeTab = index
-        let p = tabs[index].path
-        Task { p.isEmpty ? await loadDrives() : await open(p) }
+        let path = tabs[index].path
+        Task { path.isEmpty ? await loadDrives() : await open(path) }
     }
 
-    private func normalizedServerURL(_ raw: String) -> String {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return "" }
-        while value.hasSuffix("/") { value.removeLast() }
-        if !value.contains("://") { value = "http://" + value }
-        guard var comps = URLComponents(string: value) else { return value }
-        if comps.port == nil { comps.port = 45123 }
-        comps.path = ""
-        comps.query = nil
-        comps.fragment = nil
-        return comps.string?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? value
+    private func requestJSON<T: Decodable>(_ request: BridgeRequestHeader, as type: T.Type = T.self) async throws -> T {
+        let (_, body) = try await transport.perform(
+            networkID: networkID,
+            pcAddress: pcAddress,
+            request: request
+        )
+        guard let body else { throw BridgeTransportError.invalidResponse }
+        return try decoder.decode(T.self, from: body)
+    }
+
+    private func normalizeNetworkID(_ value: String) -> String {
+        var result = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if result.hasPrefix("0x") { result.removeFirst(2) }
+        return result
     }
 
     private func syncActiveTab(title: String, path: String) {
@@ -242,8 +290,8 @@ final class ExplorerStore: ObservableObject {
         tabs[activeTab] = ExplorerTab(title: title, path: path)
     }
 
-    private func validate(_ response: URLResponse) throws {
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+    private func setError(_ error: Error) {
+        errorMessage = error.localizedDescription
     }
 }
 
