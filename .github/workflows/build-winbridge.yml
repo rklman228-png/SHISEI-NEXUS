@@ -3,6 +3,7 @@ name: Build WinBridge
 on:
   push:
     branches:
+      - main
       - agent/iphone-windows-file-bridge
   pull_request:
     branches:
