@@ -20,3 +20,6 @@ A ZeroTier Network ID is entered on both devices. Private ZeroTier networks stil
 - `Windows/` — .NET companion + `ZeroTier.Sockets` package.
 - `shared/` — protocol notes.
 - `.github/workflows/` — one-at-a-time CI for unsigned IPA and standalone EXE artifacts.
+
+## Build discipline
+GitHub Actions uses a concurrency group with cancellation so only one WinBridge build for the same PR/ref can run at a time. IPA fixes are committed first and compiled in one sequential validation run rather than starting duplicate iOS builds in parallel.
