@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject var store: ExplorerStore
@@ -15,7 +16,7 @@ struct RootView: View {
         } detail: {
             VStack(spacing: 0) {
                 TabStrip()
-                ToolbarView(showImporter: $showImporter, showNewFolder: $showNewFolder)
+                ExplorerToolbar(showImporter: $showImporter, showNewFolder: $showNewFolder, showSettings: $showSettings)
                 AddressBar()
                 Divider()
                 ExplorerContent(shareURL: $shareURL)
@@ -23,8 +24,12 @@ struct RootView: View {
             .background(Color(uiColor: .systemBackground))
         }
         .task {
-            if store.isConfigured { await store.loadDrives() }
-            else { showSettings = true }
+            if !store.hasNetworkID || !store.hasPCPairing {
+                if store.hasNetworkID { await store.prepareZeroTier() }
+                showSettings = true
+            } else {
+                await store.connectAndLoad()
+            }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -40,7 +45,9 @@ struct RootView: View {
         }
         .alert("WinBridge", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK") { store.errorMessage = nil }
-        } message: { Text(store.errorMessage ?? "") }
+        } message: {
+            Text(store.errorMessage ?? "")
+        }
     }
 }
 
@@ -51,10 +58,12 @@ struct SidebarView: View {
     var body: some View {
         List {
             Section("Home") {
-                Label("This PC", systemImage: "desktopcomputer")
-                    .contentShape(Rectangle())
-                    .onTapGesture { Task { await store.loadDrives() } }
+                Button { Task { await store.loadDrives() } } label: {
+                    Label("This PC", systemImage: "desktopcomputer")
+                }
+                .buttonStyle(.plain)
             }
+
             Section("Drives") {
                 ForEach(store.drives) { drive in
                     Button {
@@ -65,8 +74,19 @@ struct SidebarView: View {
                     .buttonStyle(.plain)
                 }
             }
-            Section {
-                Button { showSettings = true } label: { Label("Connection", systemImage: "network") }
+
+            Section("Connection") {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(store.connectionStatus.hasPrefix("Connected") ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(store.connectionStatus)
+                        .font(.caption)
+                        .lineLimit(2)
+                }
+                Button { showSettings = true } label: {
+                    Label("Connection settings", systemImage: "gearshape")
+                }
             }
         }
         .navigationTitle("File Explorer")
@@ -84,44 +104,65 @@ struct TabStrip: View {
                         Image(systemName: tab.path.isEmpty ? "desktopcomputer" : "folder")
                         Text(tab.title).lineLimit(1)
                         if store.tabs.count > 1 {
-                            Button { store.closeTab(index) } label: { Image(systemName: "xmark").font(.caption) }
-                                .buttonStyle(.plain)
+                            Button { store.closeTab(index) } label: {
+                                Image(systemName: "xmark").font(.caption)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
                     .background(index == store.activeTab ? Color(uiColor: .secondarySystemBackground) : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .onTapGesture { store.activateTab(index) }
                 }
                 Button { store.newTab() } label: { Image(systemName: "plus").padding(9) }
+                    .buttonStyle(.plain)
             }
-            .padding(.horizontal, 8).padding(.top, 5)
+            .padding(.horizontal, 8)
+            .padding(.top, 5)
         }
         .background(Color(uiColor: .systemGroupedBackground))
     }
 }
 
-struct ToolbarView: View {
+struct ExplorerToolbar: View {
     @EnvironmentObject var store: ExplorerStore
     @Binding var showImporter: Bool
     @Binding var showNewFolder: Bool
+    @Binding var showSettings: Bool
 
     var body: some View {
         HStack(spacing: 16) {
-            Button { if let p = store.parentPath { Task { await store.open(p) } } } label: { Image(systemName: "arrow.left") }
-                .disabled(store.currentPath.isEmpty || store.parentPath == nil)
-            Button { if let p = store.parentPath { Task { await store.open(p) } } } label: { Image(systemName: "arrow.up") }
-                .disabled(store.currentPath.isEmpty || store.parentPath == nil)
+            Button {
+                if let parent = store.parentPath { Task { await store.open(parent) } }
+                else { Task { await store.loadDrives() } }
+            } label: { Image(systemName: "arrow.left") }
+            .disabled(store.currentPath.isEmpty)
+
+            Button {
+                if let parent = store.parentPath { Task { await store.open(parent) } }
+            } label: { Image(systemName: "arrow.up") }
+            .disabled(store.currentPath.isEmpty || store.parentPath == nil)
+
+            Button {
+                Task { store.currentPath.isEmpty ? await store.loadDrives() : await store.open(store.currentPath) }
+            } label: { Image(systemName: "arrow.clockwise") }
+
             Divider().frame(height: 24)
+
             Button { showImporter = true } label: { Label("Upload", systemImage: "square.and.arrow.up") }
                 .disabled(store.currentPath.isEmpty)
             Button { showNewFolder = true } label: { Label("New", systemImage: "folder.badge.plus") }
                 .disabled(store.currentPath.isEmpty)
+
             Spacer()
             if store.isLoading { ProgressView().controlSize(.small) }
+            Button { showSettings = true } label: { Image(systemName: "ellipsis") }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 
@@ -136,9 +177,13 @@ struct AddressBar: View {
                 TextField("This PC", text: $address)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .onSubmit { Task { await store.open(address) } }
+                    .onSubmit {
+                        let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Task { value.isEmpty ? await store.loadDrives() : await store.open(value) }
+                    }
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 6))
 
@@ -148,52 +193,93 @@ struct AddressBar: View {
                     .onSubmit { Task { await store.search() } }
             }
             .frame(maxWidth: 260)
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .padding(.horizontal, 12).padding(.bottom, 10)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
         .onAppear { address = store.currentPath }
-        .onChange(of: store.currentPath) { _, new in address = new }
+        .onChange(of: store.currentPath) { _, newValue in address = newValue }
     }
 }
 
 struct ExplorerContent: View {
     @EnvironmentObject var store: ExplorerStore
     @Binding var shareURL: URL?
+    @State private var renameItem: RemoteItem?
+    @State private var renameText = ""
 
     var body: some View {
-        if store.currentPath.isEmpty {
-            DriveGrid()
-        } else {
-            List {
-                HStack {
-                    Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Date modified").frame(width: 150, alignment: .leading)
-                    Text("Type").frame(width: 90, alignment: .leading)
-                    Text("Size").frame(width: 90, alignment: .trailing)
-                }
-                .font(.caption).foregroundStyle(.secondary)
-
-                ForEach(store.items) { item in
-                    HStack(spacing: 10) {
-                        Image(systemName: icon(for: item)).foregroundStyle(item.isDirectory ? .yellow : .blue)
-                        Text(item.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(item.modified.formatted(date: .numeric, time: .shortened)).font(.caption).frame(width: 150, alignment: .leading)
-                        Text(item.isDirectory ? "File folder" : (item.extension.isEmpty ? "File" : item.extension.uppercased())).font(.caption).frame(width: 90, alignment: .leading)
-                        Text(item.isDirectory ? "" : ByteCountFormatter.string(fromByteCount: item.size ?? 0, countStyle: .file)).font(.caption).frame(width: 90, alignment: .trailing)
+        Group {
+            if store.currentPath.isEmpty {
+                DriveGrid()
+            } else {
+                ScrollView([.horizontal, .vertical]) {
+                    LazyVStack(spacing: 0) {
+                        DetailsHeader()
+                        Divider()
+                        ForEach(store.items) { item in
+                            DetailRow(item: item)
+                                .contentShape(Rectangle())
+                                .onTapGesture(count: 2) { open(item) }
+                                .contextMenu {
+                                    Button("Open") { open(item) }
+                                    if !item.isDirectory {
+                                        Button("Download / Share") { download(item) }
+                                    }
+                                    Button("Rename") {
+                                        renameItem = item
+                                        renameText = item.name
+                                    }
+                                    Divider()
+                                    Button("Delete", role: .destructive) {
+                                        Task { await store.delete(item) }
+                                    }
+                                }
+                            Divider()
+                        }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { open(item) }
-                    .contextMenu {
-                        Button("Open") { open(item) }
-                        if !item.isDirectory { Button("Download / Share") { download(item) } }
-                        Button("Delete", role: .destructive) { Task { await store.delete(item) } }
-                    }
+                    .frame(minWidth: 760, alignment: .topLeading)
                 }
             }
-            .listStyle(.plain)
         }
+        .alert("Rename", isPresented: Binding(get: { renameItem != nil }, set: { if !$0 { renameItem = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Rename") {
+                if let item = renameItem { Task { await store.rename(item, to: renameText) } }
+                renameItem = nil
+            }
+            Button("Cancel", role: .cancel) { renameItem = nil }
+        }
+    }
+
+    @ViewBuilder
+    private func DetailRow(item: RemoteItem) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 9) {
+                Image(systemName: icon(for: item))
+                    .foregroundStyle(item.isDirectory ? .yellow : .blue)
+                    .frame(width: 22)
+                Text(item.name).lineLimit(1)
+            }
+            .frame(width: 340, alignment: .leading)
+
+            Text(item.modified.formatted(date: .numeric, time: .shortened))
+                .font(.caption)
+                .frame(width: 165, alignment: .leading)
+
+            Text(item.isDirectory ? "File folder" : (item.extension.isEmpty ? "File" : item.extension.uppercased()))
+                .font(.caption)
+                .frame(width: 110, alignment: .leading)
+
+            Text(item.isDirectory ? "" : ByteCountFormatter.string(fromByteCount: item.size ?? 0, countStyle: .file))
+                .font(.caption)
+                .frame(width: 105, alignment: .trailing)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 38)
     }
 
     private func open(_ item: RemoteItem) {
@@ -209,31 +295,49 @@ struct ExplorerContent: View {
         if item.isDirectory { return "folder.fill" }
         switch item.extension.lowercased() {
         case ".jpg", ".jpeg", ".png", ".heic", ".webp": return "photo"
-        case ".mp4", ".mov", ".mkv": return "film"
-        case ".mp3", ".wav", ".flac": return "music.note"
-        case ".zip", ".7z", ".rar": return "archivebox"
+        case ".mp4", ".mov", ".mkv", ".avi": return "film"
+        case ".mp3", ".wav", ".flac", ".m4a": return "music.note"
+        case ".zip", ".7z", ".rar", ".tar": return "archivebox"
         case ".pdf": return "doc.richtext"
+        case ".exe", ".msi": return "shippingbox"
         default: return "doc"
         }
     }
 }
 
+private struct DetailsHeader: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Name").frame(width: 340, alignment: .leading)
+            Text("Date modified").frame(width: 165, alignment: .leading)
+            Text("Type").frame(width: 110, alignment: .leading)
+            Text("Size").frame(width: 105, alignment: .trailing)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+    }
+}
+
 struct DriveGrid: View {
     @EnvironmentObject var store: ExplorerStore
-    let columns = [GridItem(.adaptive(minimum: 250), spacing: 12)]
+    private let columns = [GridItem(.adaptive(minimum: 250), spacing: 12)]
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(store.drives) { d in
-                    Button { Task { await store.open(d.name) } } label: {
+                ForEach(store.drives) { drive in
+                    Button { Task { await store.open(drive.name) } } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "internaldrive.fill").font(.system(size: 34))
                             VStack(alignment: .leading, spacing: 7) {
-                                Text(d.label.isEmpty ? d.name : "\(d.label) (\(d.name))").fontWeight(.medium)
-                                ProgressView(value: Double(d.total - d.free), total: Double(d.total))
-                                Text("\(ByteCountFormatter.string(fromByteCount: d.free, countStyle: .file)) free of \(ByteCountFormatter.string(fromByteCount: d.total, countStyle: .file))")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(drive.label.isEmpty ? drive.name : "\(drive.label) (\(drive.name))")
+                                    .fontWeight(.medium)
+                                ProgressView(value: Double(drive.total - drive.free), total: max(Double(drive.total), 1))
+                                Text("\(ByteCountFormatter.string(fromByteCount: drive.free, countStyle: .file)) free of \(ByteCountFormatter.string(fromByteCount: drive.total, countStyle: .file))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(14)
@@ -250,74 +354,77 @@ struct DriveGrid: View {
 
 struct SettingsView: View {
     @EnvironmentObject var store: ExplorerStore
-    @Environment(\.dismiss) var dismiss
-    @State private var isTesting = false
-    @State private var testResult: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("ZeroTier connection") {
-                    TextField("PC ZeroTier IP", text: $store.serverURL)
+                Section("Embedded ZeroTier") {
+                    TextField("Network ID (16 hex characters)", text: $store.networkID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    SecureField("Access token", text: $store.token)
-
-                    Text("Run WinBridge.exe on the PC. On first launch it opens pairing.txt. Copy the Server address and Access token from that file. The iPhone and PC must be joined to the same ZeroTier network.")
+                    if !store.localNodeID.isEmpty {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("iPhone node ID").font(.caption).foregroundStyle(.secondary)
+                                Text(store.localNodeID).font(.system(.body, design: .monospaced))
+                            }
+                            Spacer()
+                            Button("Copy") { UIPasteboard.general.string = store.localNodeID }
+                        }
+                    }
+                    Text("ZeroTier is built into WinBridge. You do not need the separate ZeroTier One app. On a private network, authorize this iPhone node ID and the Windows node ID once.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-
-                    Button {
-                        store.saveConnection()
-                        isTesting = true
-                        testResult = nil
-                        Task {
-                            let ok = await store.testConnection()
-                            testResult = ok ? "Connected to PC" : "Connection failed"
-                            isTesting = false
-                        }
-                    } label: {
-                        HStack {
-                            Label("Test connection", systemImage: "antenna.radiowaves.left.and.right")
-                            Spacer()
-                            if isTesting { ProgressView().controlSize(.small) }
-                        }
-                    }
-                    .disabled(store.serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    if let testResult {
-                        Text(testResult)
-                            .font(.caption)
-                            .foregroundStyle(testResult == "Connected to PC" ? .green : .red)
-                    }
                 }
 
-                Section("How it works") {
-                    Text("Browsing loads only names, paths, dates, types and sizes from the PC. Files themselves are not copied to the iPhone until you explicitly download them. Upload works the same way in reverse.")
+                Section("Windows PC") {
+                    TextField("Windows ZeroTier IPv4", text: $store.pcAddress)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                    SecureField("WinBridge access token", text: $store.token)
+                    Text("Double-click the WinBridge tray icon on Windows to open pairing.txt. Copy the PC ZeroTier IPv4 and access token from there.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("Status") {
+                    Text(store.connectionStatus)
+                    Button("Start ZeroTier / show my node ID") {
+                        store.saveConnection()
+                        Task { await store.prepareZeroTier() }
+                    }
+                    Button("Test connection to PC") {
+                        Task { await store.testConnection() }
+                    }
+                    .disabled(!store.hasNetworkID || !store.hasPCPairing)
                 }
             }
             .navigationTitle("Connection")
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         store.saveConnection()
                         dismiss()
-                        Task { await store.loadDrives() }
+                        Task { await store.connectAndLoad() }
                     }
-                    .disabled(!store.isConfigured)
                 }
             }
         }
     }
 }
 
-struct ShareFile: Identifiable { let id = UUID(); let url: URL }
+struct ShareFile: Identifiable {
+    let id = UUID()
+    let url: URL
+}
 
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
