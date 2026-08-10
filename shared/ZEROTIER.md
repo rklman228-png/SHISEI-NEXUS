@@ -1,9 +1,18 @@
-# ZeroTier transport for WinBridge
+# Embedded ZeroTier transport
 
-WinBridge uses ZeroTier as the private network path between iPhone and Windows.
+WinBridge embeds libzt on both iPhone and Windows. A separate ZeroTier One app is not required for WinBridge traffic.
 
-- Both devices join the same ZeroTier network.
-- The Windows companion detects the active ZeroTier IPv4 address and exposes it in `%LOCALAPPDATA%\WinBridge\pairing.txt`.
-- The iOS client connects to `http://<PC-ZeroTier-IP>:45123`.
-- Filesystem API calls additionally require the WinBridge pairing token.
-- Directory browsing is metadata-only. File content is transferred only for explicit upload/download requests.
+## Pairing
+1. Enter the same 16-character ZeroTier Network ID in WinBridge on Windows and iPhone.
+2. Each app creates and persists its own ZeroTier identity in app-local storage.
+3. If the ZeroTier network is private, authorize the generated Windows and iPhone node IDs once in the network controller.
+4. The Windows companion writes its assigned ZeroTier IPv4 address and the independent WinBridge access token to `%LOCALAPPDATA%\WinBridge\pairing.txt`.
+5. Enter that Windows ZeroTier IPv4 address and WinBridge token on iPhone.
+
+## Transport
+The Windows companion listens on TCP port `45123` using `ZeroTier.Sockets`. The iPhone client opens a libzt TCP socket directly to the Windows ZeroTier IPv4 address. This traffic stays inside the embedded ZeroTier virtual network.
+
+## Filesystem model
+Directory browsing is metadata-only. WinBridge returns names, Windows paths, directory flags, timestamps, extensions, sizes, and hidden flags on demand. It does not mirror the PC filesystem into iPhone storage.
+
+File bytes are streamed only when the user explicitly downloads a file from Windows or uploads a file from iPhone.
