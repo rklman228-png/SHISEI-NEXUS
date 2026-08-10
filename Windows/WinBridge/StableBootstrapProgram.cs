@@ -24,6 +24,7 @@ internal static class StableBootstrapProgram
         try
         {
             var forceSetup = args.Any(a => string.Equals(a, "--setup", StringComparison.OrdinalIgnoreCase));
+            var silentAutostart = args.Any(a => string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase));
             var networkText = File.Exists(Program.NetworkPath)
                 ? File.ReadAllText(Program.NetworkPath).Trim()
                 : "";
@@ -40,7 +41,7 @@ internal static class StableBootstrapProgram
                 firstSetup = true;
             }
 
-            RunWinBridge(networkText, firstSetup);
+            RunWinBridge(networkText, firstSetup, silentAutostart);
         }
         catch (Exception ex)
         {
@@ -48,7 +49,7 @@ internal static class StableBootstrapProgram
         }
     }
 
-    private static void RunWinBridge(string networkText, bool firstSetup)
+    private static void RunWinBridge(string networkText, bool firstSetup, bool silentAutostart)
     {
         if (!Program.TryNormalizeNetworkId(networkText, out var normalizedNetwork, out var networkId))
             throw new InvalidDataException("Saved ZeroTier Network ID is invalid.");
@@ -69,9 +70,17 @@ internal static class StableBootstrapProgram
         {
             Program.OpenPairingFile();
             MessageBox.Show(
-                "Сеть сохранена. WinBridge теперь работает в фоне и подключает встроенный ZeroTier.\n\n" +
-                "Не закрывай WinBridge через значок в трее. Если сеть приватная, в открывшемся pairing.txt будет Node ID компьютера — его нужно один раз разрешить в созданной сети ZeroTier.",
+                "Сеть сохранена. WinBridge уже запущен и остаётся работать в фоне.\n\n" +
+                "Сейчас встроенный ZeroTier подключается к созданной сети. В pairing.txt появится Node ID компьютера и статус подключения. Значок WinBridge остаётся в системном трее.",
                 "WinBridge запущен",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        else if (!silentAutostart)
+        {
+            MessageBox.Show(
+                "WinBridge запущен и работает в фоне.\n\nЗначок приложения находится в системном трее.",
+                "WinBridge",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
