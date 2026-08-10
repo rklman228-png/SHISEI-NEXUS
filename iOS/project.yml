@@ -12,17 +12,22 @@ targets:
     platform: iOS
     sources:
       - path: WinBridge
+    dependencies:
+      - framework: Vendor/zt.framework
+        embed: false
+      - sdk: libc++.tbd
     info:
       path: WinBridge/Info.plist
       properties:
         CFBundleDisplayName: WinBridge
         UILaunchScreen: {}
-        NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: WinBridge uses embedded ZeroTier to connect securely to your Windows PC.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.winbridge.client
-        TARGETED_DEVICE_FAMILY: '1,2'
+        TARGETED_DEVICE_FAMILY: '1'
         CODE_SIGN_STYLE: Automatic
+        FRAMEWORK_SEARCH_PATHS: '$(inherited) $(PROJECT_DIR)/Vendor'
+        ENABLE_BITCODE: NO
