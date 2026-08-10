@@ -4,11 +4,14 @@ on:
   push:
     branches:
       - main
-      - agent/iphone-windows-file-bridge
   pull_request:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: winbridge-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   windows:
@@ -34,6 +37,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Fetch embedded ZeroTier framework
+        run: |
+          git clone --depth 1 https://github.com/zerotier/zerotier-sockets-apple-framework.git /tmp/zt-apple
+          mkdir -p iOS/Vendor
+          cp -R /tmp/zt-apple/ios-example-app/zt.framework iOS/Vendor/zt.framework
       - name: Generate Xcode project
         working-directory: iOS
         run: xcodegen generate
