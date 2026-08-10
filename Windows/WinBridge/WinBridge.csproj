@@ -9,12 +9,15 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <PublishTrimmed>false</PublishTrimmed>
+    <StartupObject>WinBridge.BootstrapProgram</StartupObject>
     <AssemblyName>WinBridge</AssemblyName>
     <RootNamespace>WinBridge</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="ZeroTier.Sockets" Version="1.8.4" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4078.44" />
   </ItemGroup>
 </Project>
