@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = SO2ESP
 
-SO2ESP_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit
+SO2ESP_FRAMEWORKS = UIKit Foundation Security QuartzCore CoreGraphics CoreText AVFoundation Accelerate GLKit SystemConfiguration GameController Metal MetalKit JavaScriptCore
 SO2ESP_CCFLAGS = -std=c++17 -fno-rtti -fno-exceptions -DNDEBUG
 SO2ESP_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable -Wno-unused-value
 SO2ESP_LDFLAGS = -Wl,-install_name,@rpath/SO2ESP.dylib
