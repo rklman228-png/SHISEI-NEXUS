@@ -1,0 +1,66 @@
+name: Add UnityFramework UUID guard once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/patch-unity-uuid-once.yml'
+
+concurrency:
+  group: patch-so2esp-unity-uuid-once
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch exact 0.39.2 UnityFramework UUID validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path('source/Esp/SO2ESP.mm')
+          s = p.read_text()
+
+          if '#include <mach-o/loader.h>' not in s:
+              s = s.replace('#include <mach-o/dyld.h>\n', '#include <mach-o/dyld.h>\n#include <mach-o/loader.h>\n')
+
+          marker = 'constexpr size_t kOffMainCameraUnityCamera = 0x20;\n'
+          uuid_decl = '''constexpr uint8_t kUnity0392Uuid[16] = {\n    0x22,0xAB,0x9E,0xC2,0x79,0x4C,0x30,0x81,\n    0x98,0x45,0x89,0xCE,0xA4,0xB5,0x68,0xBC\n};\n'''
+          if 'kUnity0392Uuid' not in s:
+              s = s.replace(marker, marker + uuid_decl)
+
+          old_pattern = re.compile(r'''static bool FindUnityFrameworkSlide\(intptr_t& slide\)\{.*?\n\}\n\nstatic bool IsVerified0392Build\(\)\{''', re.S)
+          replacement = '''static bool HeaderHasVerifiedUnityUuid(const mach_header* raw){\n    if(!raw || raw->magic!=MH_MAGIC_64)return false;\n    auto* h=reinterpret_cast<const mach_header_64*>(raw);\n    const uint8_t* cursor=reinterpret_cast<const uint8_t*>(h)+sizeof(mach_header_64);\n    for(uint32_t i=0;i<h->ncmds;i++){\n        auto* cmd=reinterpret_cast<const load_command*>(cursor);\n        if(!cmd || cmd->cmdsize<sizeof(load_command))return false;\n        if(cmd->cmd==LC_UUID && cmd->cmdsize>=sizeof(uuid_command)){\n            auto* u=reinterpret_cast<const uuid_command*>(cmd);\n            return memcmp(u->uuid,kUnity0392Uuid,sizeof(kUnity0392Uuid))==0;\n        }\n        cursor+=cmd->cmdsize;\n    }\n    return false;\n}\n\nstatic bool FindUnityFrameworkSlide(intptr_t& slide,bool& uuidMatch){\n    uint32_t count=_dyld_image_count();\n    for(uint32_t i=0;i<count;i++){\n        const char* n=_dyld_get_image_name(i); if(!n)continue;\n        if(strstr(n,"UnityFramework.framework/UnityFramework")||strstr(n,"/UnityFramework")){\n            slide=_dyld_get_image_vmaddr_slide(i);\n            uuidMatch=HeaderHasVerifiedUnityUuid(_dyld_get_image_header(i));\n            return true;\n        }\n    }\n    return false;\n}\n\nstatic bool IsVerified0392Build(){'''
+          s2, n = old_pattern.subn(replacement, s, count=1)
+          if n != 1:
+              raise SystemExit('could not patch FindUnityFrameworkSlide')
+          s = s2
+
+          old = '''    if(!IsVerified0392Build()){gStatus="static fallback supports only Standoff 2 0.39.2 (3897)";return false;}\n    intptr_t slide=0; if(!FindUnityFrameworkSlide(slide)){gStatus="waiting for UnityFramework";return false;}\n'''
+          new = '''    intptr_t slide=0; bool uuidMatch=false;\n    if(!FindUnityFrameworkSlide(slide,uuidMatch)){gStatus="waiting for UnityFramework";return false;}\n    if(!IsVerified0392Build()&&!uuidMatch){gStatus="static fallback refuses unknown UnityFramework build";return false;}\n'''
+          if old not in s:
+              raise SystemExit('could not patch InstallStatic0392 guard')
+          s = s.replace(old, new, 1)
+
+          p.write_text(s)
+          PY
+
+      - name: Commit patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'qwenfor-source-bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add source/Esp/SO2ESP.mm
+          git diff --cached --quiet && exit 0
+          git commit -m 'Verify static fallback by UnityFramework UUID'
+          git push origin HEAD:main
