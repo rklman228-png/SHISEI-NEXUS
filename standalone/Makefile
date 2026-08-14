@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = SO2Bootstrap
 
-SO2Bootstrap_FRAMEWORKS = UIKit Foundation
+SO2Bootstrap_FRAMEWORKS = UIKit Foundation AuthenticationServices SafariServices
 SO2Bootstrap_CCFLAGS = -std=c++17 -fno-rtti -fno-exceptions -DNDEBUG
 SO2Bootstrap_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 SO2Bootstrap_LDFLAGS = -Wl,-install_name,@rpath/SO2Bootstrap.dylib
