@@ -1,4 +1,5 @@
 name: Compile-check standalone auth bridge once
+# retry after Objective-C scope fix
 
 on:
   push:
