@@ -1,0 +1,37 @@
+name: Fetch Standoff 2 IPA once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fetch-standoff-ipa-once.yml'
+
+concurrency:
+  group: fetch-standoff2-ipa-once
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download IPA from Internet Archive
+        run: |
+          set -euo pipefail
+          URL='https://archive.org/download/ap-standoff-2-0.39.2/%5BAP%5D%20Standoff%202%20%280.39.2%29.ipa'
+          curl --fail --location --retry 5 --retry-delay 3 --user-agent 'Mozilla/5.0' "$URL" -o "$RUNNER_TEMP/Standoff2-0.39.2.ipa"
+          ls -lh "$RUNNER_TEMP/Standoff2-0.39.2.ipa"
+          unzip -tq "$RUNNER_TEMP/Standoff2-0.39.2.ipa"
+          sha256sum "$RUNNER_TEMP/Standoff2-0.39.2.ipa"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Standoff2-0.39.2-base-ipa
+          path: ${{ runner.temp }}/Standoff2-0.39.2.ipa
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
