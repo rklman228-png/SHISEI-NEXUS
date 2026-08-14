@@ -17,7 +17,7 @@ permissions:
 jobs:
   inspect:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 12
     steps:
       - name: Download existing IPA artifact
         uses: actions/download-artifact@v4
@@ -28,21 +28,18 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 31816561796
 
-      - name: Inspect IPA and Mach-O files
+      - name: Fast Mach-O inspection
         shell: bash
         run: |
           set -euo pipefail
           IPA="$(find "$RUNNER_TEMP/base" -type f -name '*.ipa' | head -n 1)"
           test -n "$IPA"
-          unzip -tq "$IPA"
-
           REPORT_DIR="$RUNNER_TEMP/so2-inspect"
           mkdir -p "$REPORT_DIR"
           REPORT="$REPORT_DIR/report.txt"
           : > "$REPORT"
 
           echo '=== IPA ===' >> "$REPORT"
-          echo "path=$IPA" >> "$REPORT"
           stat -f 'bytes=%z' "$IPA" >> "$REPORT"
           shasum -a 256 "$IPA" >> "$REPORT"
 
@@ -50,8 +47,8 @@ jobs:
           test -n "$INFO_ENTRY"
           APP_ROOT="${INFO_ENTRY%/Info.plist}"
           unzip -p "$IPA" "$INFO_ENTRY" > "$REPORT_DIR/Info.plist"
-
           EXE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$REPORT_DIR/Info.plist")"
+
           echo >> "$REPORT"
           echo '=== Info.plist ===' >> "$REPORT"
           for KEY in CFBundleDisplayName CFBundleName CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion CFBundleExecutable; do
@@ -62,21 +59,11 @@ jobs:
           MAIN_ENTRY="$APP_ROOT/$EXE"
           unzip -p "$IPA" "$MAIN_ENTRY" > "$RUNNER_TEMP/so2-main"
           chmod +x "$RUNNER_TEMP/so2-main"
-
           UNITY_ENTRY="$(zipinfo -1 "$IPA" | grep -F "$APP_ROOT/Frameworks/UnityFramework.framework/UnityFramework" | head -n 1 || true)"
-          if [ -n "$UNITY_ENTRY" ]; then
-            unzip -p "$IPA" "$UNITY_ENTRY" > "$RUNNER_TEMP/UnityFramework"
-            chmod +x "$RUNNER_TEMP/UnityFramework"
-          fi
-
           META_ENTRY="$(zipinfo -1 "$IPA" | grep -E 'global-metadata\.dat$' | head -n 1 || true)"
-          if [ -n "$META_ENTRY" ]; then
-            unzip -p "$IPA" "$META_ENTRY" > "$RUNNER_TEMP/global-metadata.dat"
-          fi
 
           inspect_bin() {
-            local NAME="$1"
-            local BIN="$2"
+            local NAME="$1" BIN="$2"
             echo >> "$REPORT"
             echo "=== $NAME ===" >> "$REPORT"
             file "$BIN" >> "$REPORT" 2>&1 || true
@@ -87,30 +74,26 @@ jobs:
             if [ -n "$CRYPT" ]; then echo "$CRYPT" >> "$REPORT"; else echo 'no LC_ENCRYPTION_INFO command' >> "$REPORT"; fi
             echo '-- linked libraries --' >> "$REPORT"
             otool -L "$BIN" >> "$REPORT" 2>&1 || true
-            echo '-- exported il2cpp symbols (first 120) --' >> "$REPORT"
-            nm -gU "$BIN" 2>/dev/null | grep -E 'il2cpp_' | head -n 120 >> "$REPORT" || true
-            echo '-- relevant strings (first 120) --' >> "$REPORT"
-            strings -a "$BIN" | grep -E 'il2cpp_(domain_get|class_from_name|class_get_method_from_name)|Axlebolt\.Standoff\.Player|PlayerController|WorldToScreenPoint|global-metadata' | head -n 120 >> "$REPORT" || true
           }
 
           inspect_bin 'MAIN EXECUTABLE' "$RUNNER_TEMP/so2-main"
-          if [ -f "$RUNNER_TEMP/UnityFramework" ]; then inspect_bin 'UNITYFRAMEWORK' "$RUNNER_TEMP/UnityFramework"; fi
-
-          echo >> "$REPORT"
-          echo '=== IL2CPP METADATA ===' >> "$REPORT"
-          echo "entry=$META_ENTRY" >> "$REPORT"
-          if [ -f "$RUNNER_TEMP/global-metadata.dat" ]; then
-            stat -f 'bytes=%z' "$RUNNER_TEMP/global-metadata.dat" >> "$REPORT"
-            echo '-- header --' >> "$REPORT"
-            xxd -l 64 "$RUNNER_TEMP/global-metadata.dat" >> "$REPORT"
-            echo '-- Standoff strings (first 120) --' >> "$REPORT"
-            strings -a "$RUNNER_TEMP/global-metadata.dat" | grep -E 'Axlebolt\.Standoff\.Player|PlayerController|PlayerMainCamera|PhotonView|WorldToScreenPoint' | head -n 120 >> "$REPORT" || true
+          if [ -n "$UNITY_ENTRY" ]; then
+            unzip -p "$IPA" "$UNITY_ENTRY" > "$RUNNER_TEMP/UnityFramework"
+            chmod +x "$RUNNER_TEMP/UnityFramework"
+            inspect_bin 'UNITYFRAMEWORK' "$RUNNER_TEMP/UnityFramework"
           fi
 
           echo >> "$REPORT"
-          echo '=== RELEVANT IPA ENTRIES ===' >> "$REPORT"
-          zipinfo -1 "$IPA" | grep -E 'UnityFramework|global-metadata\.dat|Frameworks/.*\.(framework|dylib)|Data/Managed' | head -n 400 >> "$REPORT" || true
+          echo '=== IL2CPP ===' >> "$REPORT"
+          echo "UnityFramework=$UNITY_ENTRY" >> "$REPORT"
+          echo "global-metadata=$META_ENTRY" >> "$REPORT"
+          if [ -n "$META_ENTRY" ]; then
+            zipinfo -l "$IPA" "$META_ENTRY" >> "$REPORT" 2>&1 || true
+          fi
 
+          echo >> "$REPORT"
+          echo '=== FRAMEWORK ENTRIES ===' >> "$REPORT"
+          zipinfo -1 "$IPA" | grep -E '/Frameworks/[^/]+(\.framework/[^/]+|\.dylib)$' | head -n 200 >> "$REPORT" || true
           cat "$REPORT"
 
       - name: Upload small inspection report
