@@ -14,10 +14,13 @@ permissions:
   contents: read
   actions: read
 
+env:
+  CPP2IL_COMMIT: c68d1fbad136f57707eabd6ce795b2afdb4b68f1
+
 jobs:
   dump:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Download existing decrypted IPA artifact
         uses: actions/download-artifact@v4
@@ -28,56 +31,119 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 31816561796
 
-      - name: Extract UnityFramework and metadata only
+      - name: Extract iOS IL2CPP inputs and detect Unity version
         shell: bash
         run: |
           set -euo pipefail
           IPA="$(find "$RUNNER_TEMP/base" -type f -name '*.ipa' | head -n 1)"
           test -n "$IPA"
-          mkdir -p "$RUNNER_TEMP/il2cpp-input"
+          mkdir -p "$RUNNER_TEMP/il2cpp-input" "$RUNNER_TEMP/dump-out"
+
           UNITY_ENTRY="$(zipinfo -1 "$IPA" | grep -E '^Payload/[^/]+\.app/Frameworks/UnityFramework\.framework/UnityFramework$' | head -n 1)"
           META_ENTRY="$(zipinfo -1 "$IPA" | grep -E 'global-metadata\.dat$' | head -n 1)"
+          GGM_ENTRY="$(zipinfo -1 "$IPA" | grep -E '^Payload/[^/]+\.app/Data/globalgamemanagers$' | head -n 1 || true)"
           test -n "$UNITY_ENTRY"
           test -n "$META_ENTRY"
+
           unzip -p "$IPA" "$UNITY_ENTRY" > "$RUNNER_TEMP/il2cpp-input/UnityFramework"
           unzip -p "$IPA" "$META_ENTRY" > "$RUNNER_TEMP/il2cpp-input/global-metadata.dat"
           chmod +x "$RUNNER_TEMP/il2cpp-input/UnityFramework"
+          if [ -n "$GGM_ENTRY" ]; then
+            unzip -p "$IPA" "$GGM_ENTRY" > "$RUNNER_TEMP/il2cpp-input/globalgamemanagers"
+          fi
+
+          UNITY_VERSION=""
+          if [ -f "$RUNNER_TEMP/il2cpp-input/globalgamemanagers" ]; then
+            UNITY_VERSION="$(strings -a "$RUNNER_TEMP/il2cpp-input/globalgamemanagers" | grep -Eo '6000\.[0-9]+\.[0-9]+[abfp][0-9]+' | head -n 1 || true)"
+          fi
+          if [ -z "$UNITY_VERSION" ]; then
+            UNITY_VERSION="$(strings -a "$RUNNER_TEMP/il2cpp-input/UnityFramework" | grep -Eo '6000\.[0-9]+\.[0-9]+[abfp][0-9]+' | head -n 1 || true)"
+          fi
+          test -n "$UNITY_VERSION"
+          echo "UNITY_VERSION=$UNITY_VERSION" | tee "$RUNNER_TEMP/dump-out/unity-version.txt"
+          echo "UNITY_VERSION=$UNITY_VERSION" >> "$GITHUB_ENV"
           file "$RUNNER_TEMP/il2cpp-input/UnityFramework"
           ls -lh "$RUNNER_TEMP/il2cpp-input/UnityFramework" "$RUNNER_TEMP/il2cpp-input/global-metadata.dat"
 
-      - name: Install .NET 6
+      - name: Install .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '6.0.x'
+          dotnet-version: '10.0.x'
 
-      - name: Run pinned Il2CppDumper
+      - name: Build pinned Cpp2IL
+        shell: bash
+        env:
+          GITHUB_ACTIONS: 'false'
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/SamboyCoding/Cpp2IL.git "$RUNNER_TEMP/Cpp2IL"
+          cd "$RUNNER_TEMP/Cpp2IL"
+          git checkout "$CPP2IL_COMMIT"
+          dotnet build Cpp2IL/Cpp2IL.csproj -c Release -f net10.0 --nologo
+          test -s Cpp2IL/bin/Release/net10.0/Cpp2IL.dll
+
+      - name: Generate address-annotated dummy DLLs
+        shell: bash
+        env:
+          GITHUB_ACTIONS: 'false'
+        run: |
+          set -euo pipefail
+          dotnet "$RUNNER_TEMP/Cpp2IL/Cpp2IL/bin/Release/net10.0/Cpp2IL.dll" \
+            --force-binary-path "$RUNNER_TEMP/il2cpp-input/UnityFramework" \
+            --force-metadata-path "$RUNNER_TEMP/il2cpp-input/global-metadata.dat" \
+            --force-unity-version "$UNITY_VERSION" \
+            --use-processor attributeinjector \
+            --output-as dummydll \
+            --output-to "$RUNNER_TEMP/dump-out/dlls" \
+            --low-memory-mode
+          find "$RUNNER_TEMP/dump-out/dlls" -type f -name '*.dll' -printf '%p %k KB\n' | sort | head -n 200
+          test "$(find "$RUNNER_TEMP/dump-out/dlls" -type f -name '*.dll' | wc -l)" -gt 0
+
+      - name: Extract ESP target declarations
         shell: bash
         run: |
           set -euo pipefail
-          dotnet --list-runtimes
-          curl --fail --location --retry 3 \
-            'https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip' \
-            -o "$RUNNER_TEMP/Il2CppDumper.zip"
-          mkdir -p "$RUNNER_TEMP/dumper" "$RUNNER_TEMP/dump-out"
-          unzip -q "$RUNNER_TEMP/Il2CppDumper.zip" -d "$RUNNER_TEMP/dumper"
-          dotnet "$RUNNER_TEMP/dumper/Il2CppDumper.dll" \
-            "$RUNNER_TEMP/il2cpp-input/UnityFramework" \
-            "$RUNNER_TEMP/il2cpp-input/global-metadata.dat" \
-            "$RUNNER_TEMP/dump-out"
-          test -s "$RUNNER_TEMP/dump-out/dump.cs"
-          test -s "$RUNNER_TEMP/dump-out/script.json"
-          test -s "$RUNNER_TEMP/dump-out/il2cpp.h"
-          ls -lh "$RUNNER_TEMP/dump-out/dump.cs" "$RUNNER_TEMP/dump-out/script.json" "$RUNNER_TEMP/dump-out/il2cpp.h"
+          dotnet tool install --tool-path "$RUNNER_TEMP/tools" ilspycmd
+          TARGET="$RUNNER_TEMP/dump-out/esp-targets.txt"
+          : > "$TARGET"
 
-      - name: Upload compact iOS dump
+          decomp_type() {
+            local TYPE="$1"
+            local DLL_PATTERN="$2"
+            local DLL
+            DLL="$(find "$RUNNER_TEMP/dump-out/dlls" -type f -name "$DLL_PATTERN" | head -n 1 || true)"
+            echo >> "$TARGET"
+            echo "===== $TYPE =====" >> "$TARGET"
+            if [ -z "$DLL" ]; then
+              echo "DLL NOT FOUND: $DLL_PATTERN" >> "$TARGET"
+              return 0
+            fi
+            "$RUNNER_TEMP/tools/ilspycmd" -t "$TYPE" "$DLL" >> "$TARGET" 2>&1 || true
+          }
+
+          decomp_type 'Axlebolt.Standoff.Player.PlayerController' 'Assembly-CSharp.dll'
+          decomp_type 'Axlebolt.Standoff.Player.PlayerMainCamera' 'Assembly-CSharp.dll'
+          decomp_type 'Photon.Pun.PhotonView' 'PhotonUnityNetworking.dll'
+          decomp_type 'PhotonView' 'Assembly-CSharp.dll'
+          decomp_type 'UnityEngine.Component' 'UnityEngine.CoreModule.dll'
+          decomp_type 'UnityEngine.Transform' 'UnityEngine.CoreModule.dll'
+          decomp_type 'UnityEngine.Camera' 'UnityEngine.CoreModule.dll'
+          decomp_type 'UnityEngine.Screen' 'UnityEngine.CoreModule.dll'
+          decomp_type 'UnityEngine.Object' 'UnityEngine.CoreModule.dll'
+
+          sed -n '1,5000p' "$TARGET"
+          test -s "$TARGET"
+
+      - name: Upload compact iOS analysis
         uses: actions/upload-artifact@v4
         with:
-          name: Standoff2-iOS-0.39.2-IL2CPP-dump
+          name: Standoff2-iOS-0.39.2-Cpp2IL
           path: |
-            ${{ runner.temp }}/dump-out/dump.cs
-            ${{ runner.temp }}/dump-out/script.json
-            ${{ runner.temp }}/dump-out/il2cpp.h
-            ${{ runner.temp }}/dump-out/stringliteral.json
-          if-no-files-found: error
+            ${{ runner.temp }}/dump-out/unity-version.txt
+            ${{ runner.temp }}/dump-out/esp-targets.txt
+            ${{ runner.temp }}/dump-out/dlls/Assembly-CSharp.dll
+            ${{ runner.temp }}/dump-out/dlls/UnityEngine.CoreModule.dll
+            ${{ runner.temp }}/dump-out/dlls/PhotonUnityNetworking.dll
+          if-no-files-found: warn
           retention-days: 7
           compression-level: 6
