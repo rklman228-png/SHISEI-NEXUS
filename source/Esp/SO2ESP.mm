@@ -323,3 +323,21 @@ void SO2ESP_Render(ImDrawList* dl,const ImVec2& ds){
         dl->AddText(ImVec2(tp.x+1,tp.y+1),black,text);dl->AddText(tp,white,text);
     }
 }
+
+
+void SO2ESP_Update() {
+    Tick();
+}
+
+int SO2ESP_CopySnapshots(SO2ESPSnapshot* out, int maxCount) {
+    if (!out || maxCount <= 0) return 0;
+    int count = 0;
+    os_unfair_lock_lock(&gSnapshotLock);
+    for (int i = 0; i < kMaxPlayers && count < maxCount; ++i) {
+        const Snapshot& s = gSnapshots[i];
+        if (!s.visible) continue;
+        out[count++] = {s.bx, s.by, s.tx, s.ty, s.d, s.sw, s.sh, s.visible};
+    }
+    os_unfair_lock_unlock(&gSnapshotLock);
+    return count;
+}
