@@ -1,0 +1,7 @@
+.DS_Store
+*.ipa
+*.deb
+*.dylib
+.theos/
+Payload/
+build/

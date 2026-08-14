@@ -1,0 +1,89 @@
+name: Build Standoff 2 ESP IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ipa_url:
+        description: Direct URL to a decrypted Standoff 2 IPA you are allowed to use
+        required: true
+        type: string
+
+concurrency:
+  group: standoff2-esp-ipa
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  THEOS: ${{ github.workspace }}/.theos-sdk
+  TEMPLATE_COMMIT: 4dc0286ec5aaee7cbcd1209c86fc9842e4c54812
+  INSERT_DYLIB_COMMIT: eb7278162af8fcc372e7f2946a2dee6a386b17d8
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download base IPA
+        env:
+          BASE_IPA_URL: ${{ inputs.base_ipa_url }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "$BASE_IPA_URL" -o "$RUNNER_TEMP/Standoff2-base.ipa"
+          unzip -tq "$RUNNER_TEMP/Standoff2-base.ipa"
+
+      - name: Install Theos
+        run: |
+          set -euo pipefail
+          brew install ldid xz
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+
+      - name: Prepare pinned menu base
+        run: |
+          set -euo pipefail
+          git clone https://github.com/silentninjabee/iOS-ImGui-ModMenu-Template.git "$RUNNER_TEMP/template"
+          cd "$RUNNER_TEMP/template"
+          git checkout "$TEMPLATE_COMMIT"
+          cp "$GITHUB_WORKSPACE/mod/ImGuiDrawView.mm" ImGuiDrawView.mm
+          cp "$GITHUB_WORKSPACE/mod/Esp/SO2ESP.h" Esp/SO2ESP.h
+          cp "$GITHUB_WORKSPACE/mod/Esp/SO2ESP.mm" Esp/SO2ESP.mm
+
+      - name: Build one dylib
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/template"
+          make clean
+          make -j2
+          DYLIB="$(find .theos -type f -name '*.dylib' | head -n 1)"
+          test -n "$DYLIB"
+          cp "$DYLIB" "$RUNNER_TEMP/SO2ESP.dylib"
+
+      - name: Build insert_dylib
+        run: |
+          set -euo pipefail
+          git clone https://github.com/tyilo/insert_dylib.git "$RUNNER_TEMP/insert_dylib"
+          cd "$RUNNER_TEMP/insert_dylib"
+          git checkout "$INSERT_DYLIB_COMMIT"
+          xcodebuild -project insert_dylib.xcodeproj -scheme insert_dylib -configuration Release -derivedDataPath "$RUNNER_TEMP/insert-build" CODE_SIGNING_ALLOWED=NO build
+          BIN="$(find "$RUNNER_TEMP/insert-build/Build/Products/Release" -type f -name insert_dylib | head -n 1)"
+          test -x "$BIN"
+          echo "INSERT_DYLIB_BIN=$BIN" >> "$GITHUB_ENV"
+
+      - name: Inject and package exactly one IPA
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/Standoff2-ESP-unsigned.ipa"
+          "$GITHUB_WORKSPACE/scripts/package_ipa.sh" "$RUNNER_TEMP/Standoff2-base.ipa" "$RUNNER_TEMP/SO2ESP.dylib" "$OUT"
+          unzip -tq "$OUT"
+          echo "IPA_PATH=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Standoff2-ESP-unsigned
+          path: ${{ env.IPA_PATH }}
+          if-no-files-found: error
+          retention-days: 7
