@@ -1,0 +1,77 @@
+name: Dump Standoff 2 iOS IL2CPP once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dump-ios-il2cpp-once.yml'
+
+concurrency:
+  group: dump-standoff2-ios-il2cpp-once
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download existing decrypted IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Standoff2-0.39.2-base-ipa
+          path: ${{ runner.temp }}/base
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 31816561796
+
+      - name: Extract UnityFramework and metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="$(find "$RUNNER_TEMP/base" -type f -name '*.ipa' | head -n 1)"
+          test -n "$IPA"
+          mkdir -p "$RUNNER_TEMP/il2cpp-input"
+          UNITY_ENTRY="$(zipinfo -1 "$IPA" | grep -E '^Payload/[^/]+\.app/Frameworks/UnityFramework\.framework/UnityFramework$' | head -n 1)"
+          META_ENTRY="$(zipinfo -1 "$IPA" | grep -E 'global-metadata\.dat$' | head -n 1)"
+          test -n "$UNITY_ENTRY"
+          test -n "$META_ENTRY"
+          unzip -p "$IPA" "$UNITY_ENTRY" > "$RUNNER_TEMP/il2cpp-input/UnityFramework"
+          unzip -p "$IPA" "$META_ENTRY" > "$RUNNER_TEMP/il2cpp-input/global-metadata.dat"
+          chmod +x "$RUNNER_TEMP/il2cpp-input/UnityFramework"
+          file "$RUNNER_TEMP/il2cpp-input/UnityFramework"
+          ls -lh "$RUNNER_TEMP/il2cpp-input/UnityFramework" "$RUNNER_TEMP/il2cpp-input/global-metadata.dat"
+
+      - name: Run pinned Il2CppDumper
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            'https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip' \
+            -o "$RUNNER_TEMP/Il2CppDumper.zip"
+          mkdir -p "$RUNNER_TEMP/dumper" "$RUNNER_TEMP/dump-out"
+          unzip -q "$RUNNER_TEMP/Il2CppDumper.zip" -d "$RUNNER_TEMP/dumper"
+          dotnet "$RUNNER_TEMP/dumper/Il2CppDumper.dll" \
+            "$RUNNER_TEMP/il2cpp-input/UnityFramework" \
+            "$RUNNER_TEMP/il2cpp-input/global-metadata.dat" \
+            "$RUNNER_TEMP/dump-out"
+          test -s "$RUNNER_TEMP/dump-out/dump.cs"
+          test -s "$RUNNER_TEMP/dump-out/script.json"
+          test -s "$RUNNER_TEMP/dump-out/il2cpp.h"
+          ls -lh "$RUNNER_TEMP/dump-out/dump.cs" "$RUNNER_TEMP/dump-out/script.json" "$RUNNER_TEMP/dump-out/il2cpp.h"
+
+      - name: Upload compact iOS dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: Standoff2-iOS-0.39.2-IL2CPP-dump
+          path: |
+            ${{ runner.temp }}/dump-out/dump.cs
+            ${{ runner.temp }}/dump-out/script.json
+            ${{ runner.temp }}/dump-out/il2cpp.h
+            ${{ runner.temp }}/dump-out/stringliteral.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 6
