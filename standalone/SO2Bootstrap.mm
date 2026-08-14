@@ -6,10 +6,8 @@
 #import <objc/message.h>
 #include <dlfcn.h>
 
-namespace {
 static void *gLabHandle = nullptr;
 static BOOL gInstalled = NO;
-static const char *kGoogleCallbackSchemeC = "com.googleusercontent.apps.959787743929-8lu975dd3rordb5cmu5snaheb0d96m9n";
 static NSString * const kGoogleCallbackScheme = @"com.googleusercontent.apps.959787743929-8lu975dd3rordb5cmu5snaheb0d96m9n";
 
 static UIViewController *SO2TopController(void) {
@@ -35,8 +33,7 @@ static UIWindow *SO2BestWindow(void) {
     if (vc.view.window) return vc.view.window;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
-        UIWindowScene *ws = (UIWindowScene *)scene;
-        for (UIWindow *w in ws.windows) {
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
             if (w.isKeyWindow) return w;
             if (!w.hidden) return w;
         }
@@ -76,8 +73,7 @@ static void SO2AuthLog(NSString *line) {
 }
 
 static BOOL SO2IsGoogleCallbackURL(NSURL *url) {
-    if (!url) return NO;
-    return [url.scheme.lowercaseString isEqualToString:kGoogleCallbackScheme.lowercaseString];
+    return url && [url.scheme.lowercaseString isEqualToString:kGoogleCallbackScheme.lowercaseString];
 }
 
 static BOOL SO2IsGoogleExternalAppScheme(NSString *scheme) {
@@ -94,47 +90,37 @@ static BOOL SO2IsGoogleExternalAppScheme(NSString *scheme) {
             @"com-google-gidconsent-youtube", @"com.google.gppconsent"
         ]];
     });
-    if ([blocked containsObject:s]) return YES;
-    if ([s hasPrefix:@"com.google.gppconsent."]) return YES;
-    return NO;
+    return [blocked containsObject:s] || [s hasPrefix:@"com.google.gppconsent."];
 }
 
 static BOOL SO2ForwardGoogleURL(NSURL *url, NSString *sourceApplication, id annotation) {
     if (!SO2IsGoogleCallbackURL(url)) return NO;
     Class gidClass = NSClassFromString(@"GIDSignIn");
     if (!gidClass) {
-        SO2AuthLog(@"Google callback arrived but GIDSignIn class is unavailable");
+        SO2AuthLog(@"Google callback arrived but GIDSignIn is unavailable");
         return NO;
     }
-
     SEL sharedSel = NSSelectorFromString(@"sharedInstance");
-    if (![gidClass respondsToSelector:sharedSel]) {
-        SO2AuthLog(@"Google callback arrived but GIDSignIn.sharedInstance is unavailable");
-        return NO;
-    }
-
+    if (![gidClass respondsToSelector:sharedSel]) return NO;
     id shared = ((id (*)(id, SEL))objc_msgSend)((id)gidClass, sharedSel);
     if (!shared) return NO;
 
     SEL legacy = NSSelectorFromString(@"handleURL:sourceApplication:annotation:");
     if ([shared respondsToSelector:legacy]) {
         BOOL handled = ((BOOL (*)(id, SEL, NSURL *, NSString *, id))objc_msgSend)(shared, legacy, url, sourceApplication, annotation);
-        SO2AuthLog([NSString stringWithFormat:@"Google callback forwarded through legacy GIDSignIn handler -> %@", handled ? @"YES" : @"NO"]);
+        SO2AuthLog([NSString stringWithFormat:@"Google callback -> legacy GID handler: %@", handled ? @"YES" : @"NO"]);
         return handled;
     }
-
     SEL modern = NSSelectorFromString(@"handleURL:");
     if ([shared respondsToSelector:modern]) {
         BOOL handled = ((BOOL (*)(id, SEL, NSURL *))objc_msgSend)(shared, modern, url);
-        SO2AuthLog([NSString stringWithFormat:@"Google callback forwarded through GIDSignIn handleURL -> %@", handled ? @"YES" : @"NO"]);
+        SO2AuthLog([NSString stringWithFormat:@"Google callback -> GID handleURL: %@", handled ? @"YES" : @"NO"]);
         return handled;
     }
-
-    SO2AuthLog(@"Google callback arrived but no supported GIDSignIn URL handler exists");
+    SO2AuthLog(@"Google callback arrived but GIDSignIn has no URL handler");
     return NO;
 }
 
-// --- UIApplication compatibility: force the old Google SDK away from external Google-app SSO. ---
 @interface UIApplication (SO2AuthBridge)
 - (BOOL)so2_canOpenURL:(NSURL *)url;
 @end
@@ -142,7 +128,7 @@ static BOOL SO2ForwardGoogleURL(NSURL *url, NSString *sourceApplication, id anno
 @implementation UIApplication (SO2AuthBridge)
 - (BOOL)so2_canOpenURL:(NSURL *)url {
     if (SO2IsGoogleExternalAppScheme(url.scheme)) {
-        SO2AuthLog([NSString stringWithFormat:@"Google app-switch disabled for scheme=%@; forcing in-app/web OAuth", url.scheme ?: @"<nil>"]);
+        SO2AuthLog([NSString stringWithFormat:@"Disabled Google app-switch scheme=%@", url.scheme ?: @"<nil>"]);
         return NO;
     }
     return [self so2_canOpenURL:url];
@@ -162,8 +148,7 @@ static BOOL SO2ForwardGoogleURL(NSURL *url, NSString *sourceApplication, id anno
 }
 - (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession *)session API_AVAILABLE(ios(12.0)) {
     (void)session;
-    UIWindow *window = SO2BestWindow();
-    return window ?: [UIWindow new];
+    return SO2BestWindow() ?: [UIWindow new];
 }
 @end
 
@@ -174,32 +159,25 @@ static BOOL SO2ForwardGoogleURL(NSURL *url, NSString *sourceApplication, id anno
 
 @implementation ASWebAuthenticationSession (SO2AuthBridge)
 - (instancetype)so2_initWithURL:(NSURL *)URL callbackURLScheme:(NSString *)callbackURLScheme completionHandler:(ASWebAuthenticationSessionCompletionHandler)completionHandler {
-    NSString *scheme = callbackURLScheme ?: @"<nil>";
-    NSString *host = URL.host ?: @"<nil>";
-    SO2AuthLog([NSString stringWithFormat:@"ASWebAuthenticationSession init host=%@ callbackScheme=%@", host, scheme]);
-
+    SO2AuthLog([NSString stringWithFormat:@"ASWebAuth init host=%@ callback=%@", URL.host ?: @"<nil>", callbackURLScheme ?: @"<nil>"]);
     ASWebAuthenticationSessionCompletionHandler wrapped = ^(NSURL *callbackURL, NSError *error) {
         if (callbackURL) {
-            // Do not log query/fragment: they may contain an OAuth authorization code.
-            SO2AuthLog([NSString stringWithFormat:@"ASWebAuthenticationSession completed scheme=%@ path=%@", callbackURL.scheme ?: @"<nil>", callbackURL.path ?: @"<nil>"]);
+            // Never log query/fragment because an OAuth code can be present there.
+            SO2AuthLog([NSString stringWithFormat:@"ASWebAuth completed scheme=%@ path=%@", callbackURL.scheme ?: @"<nil>", callbackURL.path ?: @"<nil>"]);
         } else {
-            SO2AuthLog([NSString stringWithFormat:@"ASWebAuthenticationSession completed without URL domain=%@ code=%ld", error.domain ?: @"<nil>", (long)error.code]);
+            SO2AuthLog([NSString stringWithFormat:@"ASWebAuth completed without URL domain=%@ code=%ld", error.domain ?: @"<nil>", (long)error.code]);
         }
         if (completionHandler) completionHandler(callbackURL, error);
     };
     return [self so2_initWithURL:URL callbackURLScheme:callbackURLScheme completionHandler:wrapped];
 }
-
 - (BOOL)so2_start {
     if (@available(iOS 13.0, *)) {
-        if (!self.presentationContextProvider) {
-            self.presentationContextProvider = [SO2ASWebPresentationProvider shared];
-            SO2AuthLog(@"ASWebAuthenticationSession installed Lab presentation anchor");
-        }
+        if (!self.presentationContextProvider) self.presentationContextProvider = [SO2ASWebPresentationProvider shared];
         self.prefersEphemeralWebBrowserSession = NO;
     }
     BOOL ok = [self so2_start];
-    SO2AuthLog([NSString stringWithFormat:@"ASWebAuthenticationSession start -> %@", ok ? @"YES" : @"NO"]);
+    SO2AuthLog([NSString stringWithFormat:@"ASWebAuth start=%@", ok ? @"YES" : @"NO"]);
     return ok;
 }
 @end
@@ -210,7 +188,6 @@ static void SO2Swizzle(Class cls, SEL original, SEL replacement) {
     if (a && b) method_exchangeImplementations(a, b);
 }
 
-// --- URL callback bridge for the old GIDSignIn SDK. ---
 static IMP gOpenOptionsOriginal = NULL;
 static IMP gOpenLegacyOriginal = NULL;
 static IMP gSceneOpenOriginal = NULL;
@@ -219,38 +196,25 @@ static Class gHookedSceneDelegateClass = Nil;
 
 static BOOL SO2ApplicationOpenOptions(id self, SEL cmd, UIApplication *application, NSURL *url, NSDictionary *options) {
     BOOL handled = NO;
-    if (gOpenOptionsOriginal) {
-        handled = ((BOOL (*)(id, SEL, UIApplication *, NSURL *, NSDictionary *))gOpenOptionsOriginal)(self, cmd, application, url, options);
-    }
+    if (gOpenOptionsOriginal) handled = ((BOOL (*)(id, SEL, UIApplication *, NSURL *, NSDictionary *))gOpenOptionsOriginal)(self, cmd, application, url, options);
     if (!handled && SO2IsGoogleCallbackURL(url)) {
-        NSString *source = options[UIApplicationOpenURLOptionsSourceApplicationKey];
-        id annotation = options[UIApplicationOpenURLOptionsAnnotationKey];
-        handled = SO2ForwardGoogleURL(url, source, annotation);
+        handled = SO2ForwardGoogleURL(url, options[UIApplicationOpenURLOptionsSourceApplicationKey], options[UIApplicationOpenURLOptionsAnnotationKey]);
     }
     return handled;
 }
 
 static BOOL SO2ApplicationOpenLegacy(id self, SEL cmd, UIApplication *application, NSURL *url, NSString *sourceApplication, id annotation) {
     BOOL handled = NO;
-    if (gOpenLegacyOriginal) {
-        handled = ((BOOL (*)(id, SEL, UIApplication *, NSURL *, NSString *, id))gOpenLegacyOriginal)(self, cmd, application, url, sourceApplication, annotation);
-    }
-    if (!handled && SO2IsGoogleCallbackURL(url)) {
-        handled = SO2ForwardGoogleURL(url, sourceApplication, annotation);
-    }
+    if (gOpenLegacyOriginal) handled = ((BOOL (*)(id, SEL, UIApplication *, NSURL *, NSString *, id))gOpenLegacyOriginal)(self, cmd, application, url, sourceApplication, annotation);
+    if (!handled && SO2IsGoogleCallbackURL(url)) handled = SO2ForwardGoogleURL(url, sourceApplication, annotation);
     return handled;
 }
 
 static void SO2SceneOpenURLContexts(id self, SEL cmd, UIScene *scene, NSSet *contexts) {
-    if (gSceneOpenOriginal) {
-        ((void (*)(id, SEL, UIScene *, NSSet *))gSceneOpenOriginal)(self, cmd, scene, contexts);
-    }
+    if (gSceneOpenOriginal) ((void (*)(id, SEL, UIScene *, NSSet *))gSceneOpenOriginal)(self, cmd, scene, contexts);
     for (id raw in contexts) {
-        if (![raw respondsToSelector:@selector(URL)]) continue;
-        NSURL *url = [raw URL];
-        if (SO2IsGoogleCallbackURL(url)) {
-            SO2ForwardGoogleURL(url, @"com.apple.SafariViewService", nil);
-        }
+        NSURL *url = [raw respondsToSelector:@selector(URL)] ? [raw URL] : nil;
+        if (SO2IsGoogleCallbackURL(url)) SO2ForwardGoogleURL(url, @"com.apple.SafariViewService", nil);
     }
 }
 
@@ -258,32 +222,23 @@ static void SO2InstallURLCallbackBridge(void) {
     id appDelegate = UIApplication.sharedApplication.delegate;
     Class appClass = appDelegate ? [appDelegate class] : Nil;
     if (appClass && appClass != gHookedAppDelegateClass) {
-        SEL optionsSel = @selector(application:openURL:options:);
-        Method optionsMethod = class_getInstanceMethod(appClass, optionsSel);
-        if (optionsMethod) {
-            gOpenOptionsOriginal = method_setImplementation(optionsMethod, (IMP)SO2ApplicationOpenOptions);
-            SO2AuthLog([NSString stringWithFormat:@"Installed app delegate Google callback bridge on %@ (options)", NSStringFromClass(appClass)]);
-        }
-
-        SEL legacySel = @selector(application:openURL:sourceApplication:annotation:);
-        Method legacyMethod = class_getInstanceMethod(appClass, legacySel);
-        if (legacyMethod) {
-            gOpenLegacyOriginal = method_setImplementation(legacyMethod, (IMP)SO2ApplicationOpenLegacy);
-            SO2AuthLog([NSString stringWithFormat:@"Installed app delegate Google callback bridge on %@ (legacy)", NSStringFromClass(appClass)]);
-        }
+        Method m = class_getInstanceMethod(appClass, @selector(application:openURL:options:));
+        if (m) gOpenOptionsOriginal = method_setImplementation(m, (IMP)SO2ApplicationOpenOptions);
+        Method legacy = class_getInstanceMethod(appClass, @selector(application:openURL:sourceApplication:annotation:));
+        if (legacy) gOpenLegacyOriginal = method_setImplementation(legacy, (IMP)SO2ApplicationOpenLegacy);
         gHookedAppDelegateClass = appClass;
+        SO2AuthLog([NSString stringWithFormat:@"Installed Google callback bridge on app delegate %@", NSStringFromClass(appClass)]);
     }
 
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         id delegate = scene.delegate;
         Class sceneClass = delegate ? [delegate class] : Nil;
         if (!sceneClass || sceneClass == gHookedSceneDelegateClass) continue;
-        SEL sel = @selector(scene:openURLContexts:);
-        Method method = class_getInstanceMethod(sceneClass, sel);
-        if (method) {
-            gSceneOpenOriginal = method_setImplementation(method, (IMP)SO2SceneOpenURLContexts);
+        Method m = class_getInstanceMethod(sceneClass, @selector(scene:openURLContexts:));
+        if (m) {
+            gSceneOpenOriginal = method_setImplementation(m, (IMP)SO2SceneOpenURLContexts);
             gHookedSceneDelegateClass = sceneClass;
-            SO2AuthLog([NSString stringWithFormat:@"Installed scene Google callback bridge on %@", NSStringFromClass(sceneClass)]);
+            SO2AuthLog([NSString stringWithFormat:@"Installed Google callback bridge on scene delegate %@", NSStringFromClass(sceneClass)]);
         }
     }
 }
@@ -291,24 +246,12 @@ static void SO2InstallURLCallbackBridge(void) {
 static void SO2InstallAuthCompatibility(void) {
     SO2Swizzle(UIApplication.class, @selector(canOpenURL:), @selector(so2_canOpenURL:));
     if (@available(iOS 12.0, *)) {
-        SO2Swizzle(ASWebAuthenticationSession.class,
-                   @selector(initWithURL:callbackURLScheme:completionHandler:),
-                   @selector(so2_initWithURL:callbackURLScheme:completionHandler:));
+        SO2Swizzle(ASWebAuthenticationSession.class, @selector(initWithURL:callbackURLScheme:completionHandler:), @selector(so2_initWithURL:callbackURLScheme:completionHandler:));
         SO2Swizzle(ASWebAuthenticationSession.class, @selector(start), @selector(so2_start));
     }
-
-    SO2AuthLog([NSString stringWithFormat:@"SO2AuthBridge loaded; Google callback=%@ GIDSignIn=%@ AppleProvider=%@",
-                kGoogleCallbackScheme,
-                NSClassFromString(@"GIDSignIn") ? @"YES" : @"NO",
-                NSClassFromString(@"ASAuthorizationAppleIDProvider") ? @"YES" : @"NO"]);
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        SO2InstallURLCallbackBridge();
-    });
-    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
-        SO2InstallURLCallbackBridge();
-    }];
-}
+    SO2AuthLog([NSString stringWithFormat:@"SO2AuthBridge loaded callback=%@ GID=%@ AppleProvider=%@", kGoogleCallbackScheme, NSClassFromString(@"GIDSignIn") ? @"YES" : @"NO", NSClassFromString(@"ASAuthorizationAppleIDProvider") ? @"YES" : @"NO"]);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(), ^{ SO2InstallURLCallbackBridge(); });
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) { SO2InstallURLCallbackBridge(); }];
 }
 
 @interface SO2LabBootstrap : NSObject
@@ -318,7 +261,6 @@ static void SO2InstallAuthCompatibility(void) {
 @end
 
 @implementation SO2LabBootstrap
-
 + (instancetype)shared {
     static SO2LabBootstrap *instance;
     static dispatch_once_t once;
@@ -328,8 +270,8 @@ static void SO2InstallAuthCompatibility(void) {
 
 + (void)load {
     [super load];
-    // Clean Start contains only compatibility/bootstrap code: no IL2CPP resolution,
-    // no Dobby, no ESP, no ImGui/Metal and no Lab engine load at process launch.
+    // Clean Start: auth/bootstrap compatibility only. No IL2CPP, Dobby, ESP,
+    // ImGui/Metal, JavaScript or Lab engine is started here.
     SO2InstallAuthCompatibility();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [[SO2LabBootstrap shared] installActivationGesture];
@@ -340,9 +282,7 @@ static void SO2InstallAuthCompatibility(void) {
     if (gInstalled) return;
     UIViewController *vc = SO2TopController();
     if (!vc || !vc.view) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self installActivationGesture];
-        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self installActivationGesture]; });
         return;
     }
     UITapGestureRecognizer *gesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(activateLabEngine:)];
@@ -359,23 +299,18 @@ static void SO2InstallAuthCompatibility(void) {
         SO2ShowMessage(@"Standoff Lab", @"Lab engine is already loaded. Double-tap with 3 fingers to open the Lab menu.");
         return;
     }
-
     NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/SO2LabEngine.dylib"];
     if (![NSFileManager.defaultManager fileExistsAtPath:path]) {
         SO2ShowMessage(@"Standoff Lab", @"SO2LabEngine.dylib is missing from the app bundle.");
         return;
     }
-
     dlerror();
     gLabHandle = dlopen(path.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL);
     if (!gLabHandle) {
         const char *err = dlerror();
-        NSString *text = err ? [NSString stringWithUTF8String:err] : @"unknown dlopen error";
-        SO2ShowMessage(@"Lab engine failed to load", text);
+        SO2ShowMessage(@"Lab engine failed to load", err ? [NSString stringWithUTF8String:err] : @"unknown dlopen error");
         return;
     }
-
     SO2ShowMessage(@"Standoff Lab", @"Lab engine loaded for this process only. Double-tap with 3 fingers to open the menu. A normal relaunch starts clean again.");
 }
-
 @end
