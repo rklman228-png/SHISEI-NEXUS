@@ -1,0 +1,40 @@
+name: Compile-check standalone auth bridge once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/compile-standalone-bootstrap-once.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Theos
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install ldid xz
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+      - name: Build bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd standalone
+          make clean
+          make -j2
+          DYLIB="$(find .theos -type f -name 'SO2Bootstrap.dylib' | head -n 1)"
+          test -n "$DYLIB"
+          file "$DYLIB"
+          otool -L "$DYLIB"
+          strings -a "$DYLIB" | grep -q 'SO2AuthBridge'
+          if strings -a "$DYLIB" | grep -Eiq 'DobbyHook|DobbySymbolResolver|il2cpp_|PlayerController|SO2ESP_Start|JavaScriptCore|imgui'; then
+            echo 'ERROR: Lab/game hook code leaked into Clean Start bootstrap' >&2
+            exit 1
+          fi
