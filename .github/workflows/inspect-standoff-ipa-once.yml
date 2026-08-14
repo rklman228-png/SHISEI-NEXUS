@@ -46,7 +46,7 @@ jobs:
           stat -f 'bytes=%z' "$IPA" >> "$REPORT"
           shasum -a 256 "$IPA" >> "$REPORT"
 
-          INFO_ENTRY="$(zipinfo -1 "$IPA" | awk '/^Payload\/[^/]+\.app\/Info\.plist$/ {print; exit}')"
+          INFO_ENTRY="$(zipinfo -1 "$IPA" | grep -E '^Payload/[^/]+\.app/Info\.plist$' | head -n 1)"
           test -n "$INFO_ENTRY"
           APP_ROOT="${INFO_ENTRY%/Info.plist}"
           unzip -p "$IPA" "$INFO_ENTRY" > "$REPORT_DIR/Info.plist"
@@ -63,7 +63,7 @@ jobs:
           unzip -p "$IPA" "$MAIN_ENTRY" > "$RUNNER_TEMP/so2-main"
           chmod +x "$RUNNER_TEMP/so2-main"
 
-          UNITY_ENTRY="$(zipinfo -1 "$IPA" | grep -E "^${APP_ROOT}/Frameworks/UnityFramework\.framework/UnityFramework$" | head -n 1 || true)"
+          UNITY_ENTRY="$(zipinfo -1 "$IPA" | grep -F "$APP_ROOT/Frameworks/UnityFramework.framework/UnityFramework" | head -n 1 || true)"
           if [ -n "$UNITY_ENTRY" ]; then
             unzip -p "$IPA" "$UNITY_ENTRY" > "$RUNNER_TEMP/UnityFramework"
             chmod +x "$RUNNER_TEMP/UnityFramework"
