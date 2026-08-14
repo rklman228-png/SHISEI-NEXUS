@@ -1,0 +1,44 @@
+name: Inspect Standoff auth once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inspect-auth-once.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inspect-standoff-auth-once
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and inspect auth symbols
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL='https://github.com/rklman228-png/qwenfor/releases/download/standoff2-0.39.2-base/Standoff2-0.39.2.ipa'
+          IPA="$RUNNER_TEMP/Standoff2-0.39.2.ipa"
+          curl -L --fail --retry 5 "$URL" -o "$IPA"
+          mkdir -p "$RUNNER_TEMP/x"
+          unzip -q "$IPA" 'Payload/Standoff2.app/Frameworks/UnityFramework.framework/UnityFramework' -d "$RUNNER_TEMP/x"
+          UF="$RUNNER_TEMP/x/Payload/Standoff2.app/Frameworks/UnityFramework.framework/UnityFramework"
+          {
+            echo '=== AUTH CLASS/METHOD STRINGS ==='
+            strings -a "$UF" | grep -Eai 'ASWebAuthenticationSession|SFAuthenticationSession|OIDExternalUserAgent|OIDAuthorizationService|GIDSignIn|handleURL:|callbackURLScheme|googlechrome|googleapp|com\.googleusercontent\.apps|FBSDK|Facebook' | sort -u | head -n 1000 || true
+            echo
+            echo '=== URL/SCHEME STRINGS ==='
+            strings -a "$UF" | grep -Eai '959787743929|752573801798020|standoff2://|vk54188985|oauthredirect|redirect_uri' | sort -u | head -n 1000 || true
+          } > "$RUNNER_TEMP/auth-report.txt"
+          cat "$RUNNER_TEMP/auth-report.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standoff-auth-report
+          path: ${{ runner.temp }}/auth-report.txt
+          retention-days: 1
