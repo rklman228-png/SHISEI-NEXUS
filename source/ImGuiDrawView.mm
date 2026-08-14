@@ -5,6 +5,7 @@
 
 #import "Esp/ImGuiDrawView.h"
 #import "Esp/SO2ESP.h"
+#import "Esp/SO2Script.h"
 #import "IMGUI/imgui.h"
 #import "IMGUI/imgui_impl_metal.h"
 #import "IMGUI/Honkai.h"
@@ -16,7 +17,8 @@
 
 @implementation ImGuiDrawView
 static bool MenDeal = true;
-static bool gEspEnabled = true;
+static bool gLabActivated = false;
+static bool gEspEnabled = false;
 
 - (instancetype)initWithNibName:(NSString*)nibNameOrNil bundle:(NSBundle*)nibBundleOrNil {
     self = [super initWithNibName:nibNameOrNil bundle:nibBundleOrNil];
@@ -30,8 +32,9 @@ static bool gEspEnabled = true;
     ImGui::StyleColorsDark();
     io.Fonts->AddFontFromMemoryCompressedTTF((void*)Honkai_compressed_data, Honkai_compressed_size, 45.0f, nullptr, io.Fonts->GetGlyphRangesDefault());
     ImGui_ImplMetal_Init(_device);
-    SO2ESP_Start();
-    SO2ESP_SetEnabled(gEspEnabled);
+    // Clean Start: no resolver, no hooks and no ESP until the user explicitly activates Lab mode.
+    SO2ESP_SetEnabled(false);
+    SO2Script_EnsureDefault();
     return self;
 }
 
@@ -85,19 +88,37 @@ static bool gEspEnabled = true;
 
     [self.view setUserInteractionEnabled:(MenDeal ? YES : NO)];
     if (MenDeal) {
-        ImGui::SetNextWindowSize(ImVec2(360,155), ImGuiCond_FirstUseEver);
-        ImGui::Begin("Standoff 2 iOS ESP", &MenDeal, ImGuiWindowFlags_NoCollapse);
-        ImGui::Checkbox("ESP", &gEspEnabled);
-        SO2ESP_SetEnabled(gEspEnabled);
-        ImGui::Separator();
-        ImGui::TextWrapped("Resolver: %s", SO2ESP_Status());
-        ImGui::TextDisabled("Box + distance / runtime IL2CPP resolve");
+        ImGui::SetNextWindowSize(ImVec2(390,230), ImGuiCond_FirstUseEver);
+        ImGui::Begin("Standoff 2 Lab", &MenDeal, ImGuiWindowFlags_NoCollapse);
+
+        if (!gLabActivated) {
+            ImGui::TextWrapped("CLEAN START: resolver and ESP are not running.");
+            ImGui::Separator();
+            ImGui::TextWrapped("This is still an unofficial modified build. Activating Lab mode can violate game rules and can risk the account.");
+            if (ImGui::Button("Activate Lab mode", ImVec2(220,42))) {
+                gLabActivated = true;
+                gEspEnabled = true;
+                SO2ESP_Start();
+                SO2ESP_SetEnabled(true);
+            }
+        } else {
+            ImGui::Checkbox("ESP", &gEspEnabled);
+            SO2ESP_SetEnabled(gEspEnabled);
+            ImGui::Separator();
+            ImGui::TextWrapped("Resolver: %s", SO2ESP_Status());
+            ImGui::TextWrapped("Hot reload: %s", SO2Script_Status());
+            ImGui::TextDisabled("Edit Documents/SO2Lab/esp.js and save; no IPA rebuild is needed.");
+        }
         ImGui::End();
-    } else {
-        SO2ESP_SetEnabled(gEspEnabled);
     }
 
-    SO2ESP_Render(ImGui::GetBackgroundDrawList(), io.DisplaySize);
+    if (gLabActivated) {
+        SO2ESP_SetEnabled(gEspEnabled);
+        if (gEspEnabled) SO2Script_Render(ImGui::GetBackgroundDrawList(), io.DisplaySize);
+    } else {
+        SO2ESP_SetEnabled(false);
+    }
+
     ImGui::Render();
     ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), commandBuffer, enc);
     [enc endEncoding];
