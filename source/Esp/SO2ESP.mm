@@ -4,6 +4,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -34,6 +35,10 @@ constexpr uintptr_t kRvaScreenWidth        = 0x6D0C720;
 constexpr uintptr_t kRvaScreenHeight       = 0x6D0C760;
 constexpr size_t kOffPlayerMainCamera      = 0xE8;
 constexpr size_t kOffMainCameraUnityCamera = 0x20;
+constexpr uint8_t kUnity0392Uuid[16] = {
+    0x22,0xAB,0x9E,0xC2,0x79,0x4C,0x30,0x81,
+    0x98,0x45,0x89,0xCE,0xA4,0xB5,0x68,0xBC
+};
 
 struct Il2CppArrayLayout { void* klass; void* monitor; void* bounds; uintptr_t maxLength; };
 struct Snapshot { float bx,by,tx,ty,d; int sw,sh; bool visible; };
@@ -221,12 +226,30 @@ static bool ResolveRuntime(){
     gMode.store((int)ResolveMode::Runtime);gReady.store(true);gStatus="ready: runtime IL2CPP autoresolver";RefreshPlayers();WriteReport(@"runtime");return true;
 }
 
-static bool FindUnityFrameworkSlide(intptr_t& slide){
+static bool HeaderHasVerifiedUnityUuid(const mach_header* raw){
+    if(!raw || raw->magic!=MH_MAGIC_64)return false;
+    auto* h=reinterpret_cast<const mach_header_64*>(raw);
+    const uint8_t* cursor=reinterpret_cast<const uint8_t*>(h)+sizeof(mach_header_64);
+    for(uint32_t i=0;i<h->ncmds;i++){
+        auto* cmd=reinterpret_cast<const load_command*>(cursor);
+        if(!cmd || cmd->cmdsize<sizeof(load_command))return false;
+        if(cmd->cmd==LC_UUID && cmd->cmdsize>=sizeof(uuid_command)){
+            auto* u=reinterpret_cast<const uuid_command*>(cmd);
+            return memcmp(u->uuid,kUnity0392Uuid,sizeof(kUnity0392Uuid))==0;
+        }
+        cursor+=cmd->cmdsize;
+    }
+    return false;
+}
+
+static bool FindUnityFrameworkSlide(intptr_t& slide,bool& uuidMatch){
     uint32_t count=_dyld_image_count();
     for(uint32_t i=0;i<count;i++){
         const char* n=_dyld_get_image_name(i); if(!n)continue;
         if(strstr(n,"UnityFramework.framework/UnityFramework")||strstr(n,"/UnityFramework")){
-            slide=_dyld_get_image_vmaddr_slide(i); return true;
+            slide=_dyld_get_image_vmaddr_slide(i);
+            uuidMatch=HeaderHasVerifiedUnityUuid(_dyld_get_image_header(i));
+            return true;
         }
     }
     return false;
@@ -241,8 +264,9 @@ static bool IsVerified0392Build(){
 }
 
 static bool InstallStatic0392(){
-    if(!IsVerified0392Build()){gStatus="static fallback supports only Standoff 2 0.39.2 (3897)";return false;}
-    intptr_t slide=0; if(!FindUnityFrameworkSlide(slide)){gStatus="waiting for UnityFramework";return false;}
+    intptr_t slide=0; bool uuidMatch=false;
+    if(!FindUnityFrameworkSlide(slide,uuidMatch)){gStatus="waiting for UnityFramework";return false;}
+    if(!IsVerified0392Build()&&!uuidMatch){gStatus="static fallback refuses unknown UnityFramework build";return false;}
     if(gStaticHookAttempted)return false;
     gStaticHookAttempted=true;
 
