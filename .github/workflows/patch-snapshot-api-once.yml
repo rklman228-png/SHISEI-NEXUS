@@ -21,29 +21,12 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('source/Esp/SO2ESP.mm')
-          s=p.read_text()
-          if 'int SO2ESP_CopySnapshots(SO2ESPSnapshot* out, int maxCount)' not in s:
-              s += r'''
-
-void SO2ESP_Update() {
-    Tick();
-}
-
-int SO2ESP_CopySnapshots(SO2ESPSnapshot* out, int maxCount) {
-    if (!out || maxCount <= 0) return 0;
-    int count = 0;
-    os_unfair_lock_lock(&gSnapshotLock);
-    for (int i = 0; i < kMaxPlayers && count < maxCount; ++i) {
-        const Snapshot& s = gSnapshots[i];
-        if (!s.visible) continue;
-        out[count++] = {s.bx, s.by, s.tx, s.ty, s.d, s.sw, s.sh, s.visible};
-    }
-    os_unfair_lock_unlock(&gSnapshotLock);
-    return count;
-}
-'''
-              p.write_text(s)
+          p = Path('source/Esp/SO2ESP.mm')
+          s = p.read_text()
+          marker = 'int SO2ESP_CopySnapshots(SO2ESPSnapshot* out, int maxCount)'
+          if marker not in s:
+              append = "\n\nvoid SO2ESP_Update() {\n    Tick();\n}\n\nint SO2ESP_CopySnapshots(SO2ESPSnapshot* out, int maxCount) {\n    if (!out || maxCount <= 0) return 0;\n    int count = 0;\n    os_unfair_lock_lock(&gSnapshotLock);\n    for (int i = 0; i < kMaxPlayers && count < maxCount; ++i) {\n        const Snapshot& s = gSnapshots[i];\n        if (!s.visible) continue;\n        out[count++] = {s.bx, s.by, s.tx, s.ty, s.d, s.sw, s.sh, s.visible};\n    }\n    os_unfair_lock_unlock(&gSnapshotLock);\n    return count;\n}\n"
+              p.write_text(s + append)
           PY
       - name: Commit bridge
         shell: bash
