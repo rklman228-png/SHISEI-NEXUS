@@ -1,36 +1,72 @@
 # Standoff 2 iOS ESP
 
-Текущий этап: обычный ESP без aimbot.
+Обычный ESP для Standoff 2 iOS. Текущий целевой билд: **0.39.2 (3897)**, Unity **6000.3.5f1**.
 
-## Есть сейчас
+## Что уже есть
 
+- полностью vendored исходный код в `source/` — сборка больше не клонирует чужой mod-menu template;
 - ImGui + Metal меню поверх игры;
-- переключатель ESP;
+- ESP toggle;
 - box ESP + дистанция;
-- исключение локального игрока через PhotonView, когда метод доступен;
-- runtime IL2CPP resolver вместо жёстких Standoff 2 RVA;
-- поиск полей по типу, поэтому простое смещение полей после обновления не требует ручной замены offset;
-- диагностический файл `Documents/so2_esp_resolved.json`.
+- исключение локального игрока;
+- два режима резолва:
+  - runtime IL2CPP autoresolver, если IL2CPP exports доступны;
+  - проверенный iOS 0.39.2 static fallback с RVA из decrypted App Store build;
+- fallback отслеживает `PlayerController` через `PlayerController.Update` и Dobby;
+- диагностический `Documents/so2_esp_resolved.json`;
+- отдельная сборка маленького raw `SO2ESP.dylib` для LiveContainer.
 
-Меню открыто при старте UI. Жесты базового шаблона: двойной тап тремя пальцами — показать, двойной тап двумя — скрыть.
+Aimbot пока не добавлен.
 
-## Сборка IPA
+## Проверенная база 0.39.2
 
-Workflow `.github/workflows/build-injected-ipa.yml` запускается только вручную и требует прямую ссылку на **decrypted iOS Standoff 2 IPA**. На push он не стартует. Для workflow включена одна concurrency-группа с `cancel-in-progress: true`, поэтому две IPA одновременно не собираются. Результат — ровно один `Standoff2-ESP-unsigned.ipa` artifact.
+Использовалась decrypted App Store IPA:
 
-Шифрованная IPA из App Store не подходит как база для dylib injection. Используй decrypted IPA, которую имеешь право модифицировать.
+- bundle id: `com.axlebolt.standoff2`;
+- version: `0.39.2`;
+- build: `3897`;
+- main executable `cryptid 0`;
+- `UnityFramework` `cryptid 0`;
+- UnityFramework UUID: `22AB9EC2-794C-3081-9845-89CEA4B568BC`;
+- `global-metadata.dat` присутствует;
+- metadata version 39;
+- Unity version `6000.3.5f1`.
 
-## JIT
+Анализ сделан текущим Cpp2IL/LibCpp2IL, потому что старый Il2CppDumper не поддерживает metadata v39.
 
-В первом ESP нет `DobbyHook` или runtime code patch: Dobby используется только как запасной symbol resolver. Поэтому модифицированную IPA сначала пробуй **без JIT**. JIT понадобится, если позже добавим hook/patch-механику или если конкретная среда загрузки этого потребует.
+## Сборка
 
-## Установка
+Единственный оставленный workflow: `.github/workflows/build-livecontainer-tweak.yml`.
 
-1. Actions → `Build Standoff 2 ESP IPA` → Run workflow.
-2. Вставить прямую ссылку на decrypted Standoff 2 IPA той же версии.
-3. Дождаться единственного artifact `Standoff2-ESP-unsigned`.
-4. Скачать IPA и установить через свой sideload/signing инструмент.
-5. Запустить игру. В меню включить `ESP`; строка `Resolver` показывает состояние авто-резолва.
+Он собирает **ровно один** arm64 dylib, проверяет его через `file`/`otool` и падает, если обнаружит `/var/jb` или Substrate dependency.
 
-Upstream build base: `silentninjabee/iOS-ImGui-ModMenu-Template`, pinned commit `4dc0286ec5aaee7cbcd1209c86fc9842e4c54812`.
-Mach-O injection tool: `tyilo/insert_dylib`, pinned commit `eb7278162af8fcc372e7f2946a2dee6a386b17d8`.
+Результат: `SO2ESP-LiveContainer` artifact с `SO2ESP.dylib` и небольшим ZIP.
+
+Полной сборки/перепаковки Standoff IPA в репозитории больше нет.
+
+## LiveContainer
+
+1. Один раз импортировать Standoff 2 0.39.2 IPA в LiveContainer.
+2. В разделе Tweaks создать папку, например `SO2ESP`.
+3. Импортировать в неё `SO2ESP.dylib`.
+4. В настройках Standoff выбрать эту tweak folder и оставить TweakLoader включённым.
+5. Запустить Standoff.
+6. В меню включить `ESP`.
+
+Меню показывается после загрузки. Двойной тап **3 пальцами** — показать меню; двойной тап **2 пальцами** — скрыть.
+
+### JIT
+
+Сначала можно попробовать обычный запуск. Если runtime IL2CPP resolver доступен, статический hook не нужен.
+
+Если в строке Resolver появляется `0.39.2 static hook failed - relaunch Standoff with JIT`, перезапусти Standoff из LiveContainer **с JIT**. Static fallback использует DobbyHook для `PlayerController.Update`.
+
+## Структура
+
+- `source/` — полный self-contained исходный код;
+- `source/Esp/SO2ESP.mm` — Standoff-specific resolver/ESP;
+- `source/ImGuiDrawView.mm` — меню и Metal rendering;
+- `source/Makefile` — чистая arm64 LiveContainer сборка;
+- `.github/workflows/build-livecontainer-tweak.yml` — единственный CI build.
+
+Upstream UI base был зафиксирован на `silentninjabee/iOS-ImGui-ModMenu-Template` commit `4dc0286ec5aaee7cbcd1209c86fc9842e4c54812`; его исходники уже находятся внутри `source/` вместе с лицензией.
