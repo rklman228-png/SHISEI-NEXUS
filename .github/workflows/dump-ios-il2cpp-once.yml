@@ -45,10 +45,16 @@ jobs:
           file "$RUNNER_TEMP/il2cpp-input/UnityFramework"
           ls -lh "$RUNNER_TEMP/il2cpp-input/UnityFramework" "$RUNNER_TEMP/il2cpp-input/global-metadata.dat"
 
+      - name: Install .NET 6
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
       - name: Run pinned Il2CppDumper
         shell: bash
         run: |
           set -euo pipefail
+          dotnet --list-runtimes
           curl --fail --location --retry 3 \
             'https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip' \
             -o "$RUNNER_TEMP/Il2CppDumper.zip"
