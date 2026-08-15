@@ -60,12 +60,12 @@ struct NewGameShellView: View {
                 }
                 .padding(.horizontal,12)
                 .frame(height:42)
-                .background(ForgePalette.panel.opacity(0.95),in:RoundedRectangle(cornerRadius:14))
-                .overlay(RoundedRectangle(cornerRadius:14).stroke(ForgePalette.line))
+                .background(LinearGradient(colors:[Color.black.opacity(0.94),Color(red:0.035,green:0.055,blue:0.075).opacity(0.94)],startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).stroke(Color.cyan.opacity(0.12)))
 
                 Group {
                     if game.section == .workshop {
-                        if game.benchOnline { InteractiveWorkbench() } else { JunkyardView() }
+                        if game.benchOnline { FullGraphicBenchView() } else { FullGraphicGarageView() }
                     } else {
                         HStack(spacing:8) {
                             VStack(spacing:6) {
