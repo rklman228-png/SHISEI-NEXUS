@@ -20,7 +20,7 @@ struct RootView: View {
         ZStack {
             ForgeBackground()
             if game.inSession {
-                GameShellView()
+                NewGameShellView()
                     .transition(.opacity.combined(with: .scale(scale: 0.985)))
             } else {
                 StartView()
@@ -28,5 +28,59 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.28), value: game.inSession)
+    }
+}
+
+struct NewGameShellView: View {
+    @EnvironmentObject private var game: GameState
+
+    var body: some View {
+        GeometryReader { geo in
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 7) {
+                        Circle().fill(ForgePalette.acid).frame(width: 6,height: 6)
+                        Text("UNDERFORGE").font(.system(size:12,weight:.black,design:.rounded)).tracking(1.2)
+                        Text("// \(game.shiftClock)").font(.system(size:9,weight:.bold,design:.monospaced)).foregroundStyle(ForgePalette.muted)
+                    }
+                    Spacer()
+                    compactStat("eurosign", "\(game.credits)", ForgePalette.acid)
+                    compactStat("star.fill", "\(game.reputation)", ForgePalette.amber)
+                    Menu {
+                        Button("Мастерская") { game.section = .workshop }
+                        Button("Заказы") { game.section = .orders }
+                        Button("Рынок") { game.section = .market }
+                        Button("Шкаф") { game.section = .locker }
+                    } label: { Image(systemName:"square.grid.2x2.fill").padding(9).background(ForgePalette.raised,in:RoundedRectangle(cornerRadius:9)) }
+                    Button { game.leaveToMenu() } label: { Image(systemName:"rectangle.portrait.and.arrow.right").padding(9).background(ForgePalette.raised,in:RoundedRectangle(cornerRadius:9)) }.buttonStyle(.plain)
+                }
+                .padding(.horizontal,12).frame(height:44).background(ForgePalette.panel.opacity(0.95),in:RoundedRectangle(cornerRadius:14)).overlay(RoundedRectangle(cornerRadius:14).stroke(ForgePalette.line))
+
+                if game.section == .workshop {
+                    InteractiveWorkbench()
+                } else {
+                    HStack(spacing:8) {
+                        VStack(spacing:6) {
+                            ForEach(GameSection.allCases) { s in
+                                Button { game.section=s } label: { HStack { Image(systemName:s.icon); Text(s.rawValue).font(.system(size:9,weight:.bold)); Spacer() }.padding(10).background(game.section==s ? ForgePalette.raised:Color.clear,in:RoundedRectangle(cornerRadius:9)) }.buttonStyle(.plain)
+                            }
+                            Spacer()
+                        }.frame(width:130).padding(8).background(ForgePalette.panel.opacity(0.94),in:RoundedRectangle(cornerRadius:14))
+                        Group {
+                            switch game.section {
+                            case .orders: OrdersView()
+                            case .market: MarketView()
+                            case .locker: LockerView()
+                            case .workshop: EmptyView()
+                            }
+                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    }
+                }
+            }.padding(10)
+        }
+    }
+
+    private func compactStat(_ icon:String,_ value:String,_ tint:Color)->some View {
+        HStack(spacing:5){Image(systemName:icon).foregroundStyle(tint);Text(value).font(.system(size:11,weight:.black,design:.monospaced))}.padding(.horizontal,9).padding(.vertical,7).background(ForgePalette.raised,in:RoundedRectangle(cornerRadius:9))
     }
 }
