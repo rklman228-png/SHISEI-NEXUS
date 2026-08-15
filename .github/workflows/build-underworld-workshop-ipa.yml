@@ -1,0 +1,55 @@
+name: Build Underworld Workshop IPA
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: underworld-workshop-ipa
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: UnderworldWorkshop
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        working-directory: UnderworldWorkshop
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project UnderworldWorkshop.xcodeproj \
+            -scheme UnderworldWorkshop \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: UnderworldWorkshop
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/UnderworldWorkshop.app"
+          test -d "$APP_PATH"
+          rm -rf Payload UnderworldWorkshop-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry UnderworldWorkshop-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnderworldWorkshop-unsigned-IPA
+          path: UnderworldWorkshop/UnderworldWorkshop-unsigned.ipa
+          if-no-files-found: error
