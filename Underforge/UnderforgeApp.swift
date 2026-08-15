@@ -57,7 +57,11 @@ struct NewGameShellView: View {
                 .padding(.horizontal,12).frame(height:44).background(ForgePalette.panel.opacity(0.95),in:RoundedRectangle(cornerRadius:14)).overlay(RoundedRectangle(cornerRadius:14).stroke(ForgePalette.line))
 
                 if game.section == .workshop {
-                    InteractiveWorkbench()
+                    if game.benchOnline {
+                        InteractiveWorkbench()
+                    } else {
+                        WorkshopBootView()
+                    }
                 } else {
                     HStack(spacing:8) {
                         VStack(spacing:6) {
