@@ -35,8 +35,18 @@ struct WorkshopBootView: View {
 
                 ZStack {
                     workTable
-                    if !game.inspected { scrapPile.offset(x:drag.width,y:drag.height).gesture(DragGesture().onChanged{drag=$0.translation}.onEnded{_ in drag=.zero; game.inspectPile()}) }
-                    else if !game.benchOnline {
+                    if !game.inspected {
+                        scrapPile
+                            .offset(x: drag.width, y: drag.height)
+                            .gesture(
+                                DragGesture()
+                                    .onChanged { drag = $0.translation }
+                                    .onEnded { _ in
+                                        drag = .zero
+                                        game.inspectPile()
+                                    }
+                            )
+                    } else if !game.benchOnline {
                         HStack(spacing:26) {
                             scrapBin
                             benchUnit
