@@ -46,7 +46,8 @@ jobs:
           set -euo pipefail
           SRC="$GITHUB_WORKSPACE/upstream/Космонавт перерождается"
           cd "$SRC"
-          sed -i '/^org\.gradle\.java\.home=/d' gradle.properties
+          sed -i '/org\.gradle\.java\.home/d' gradle.properties
+          printf '\norg.gradle.java.home=%s\n' "$JAVA_HOME" >> gradle.properties
           chmod +x ./gradlew
           ./gradlew clean remapJar --stacktrace --no-daemon
           ls -lh build/libs
