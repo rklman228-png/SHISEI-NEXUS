@@ -4,7 +4,7 @@ on:
   push:
     branches: [astronaut-ui-build]
     paths:
-      - 'astronaut-overrides.b64'
+      - 'astronaut-overrides-gz/**'
       - '.github/workflows/build-astronaut-client.yml'
 
 concurrency:
@@ -36,9 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           SRC="upstream/Космонавт перерождается"
-          base64 -d astronaut-overrides.b64 > "$RUNNER_TEMP/astronaut-overrides.tar.gz"
-          tar -xzf "$RUNNER_TEMP/astronaut-overrides.tar.gz" -C "$SRC"
-          test -f "$SRC/src/main/java/dev/Astronaut_Reborn/mod/gui/screen/click/dropdown/LoaderGuiTheme.java"
+          BASE="$SRC/src/main/java/dev/Astronaut_Reborn/mod/gui/screen/click"
+          mkdir -p "$BASE/dropdown" "$BASE/panel" "$BASE/panel/property"
+          gzip -dc astronaut-overrides-gz/DropdownClickGUI.java.gz > "$BASE/dropdown/DropdownClickGUI.java"
+          gzip -dc astronaut-overrides-gz/LoaderGuiTheme.java.gz > "$BASE/dropdown/LoaderGuiTheme.java"
+          gzip -dc astronaut-overrides-gz/ModulePanel.java.gz > "$BASE/panel/ModulePanel.java"
+          gzip -dc astronaut-overrides-gz/PropertyPanel.java.gz > "$BASE/panel/property/PropertyPanel.java"
+          test -s "$BASE/dropdown/DropdownClickGUI.java"
+          test -s "$BASE/dropdown/LoaderGuiTheme.java"
+          test -s "$BASE/panel/ModulePanel.java"
+          test -s "$BASE/panel/property/PropertyPanel.java"
 
       - name: Build remapped client JAR
         shell: bash
