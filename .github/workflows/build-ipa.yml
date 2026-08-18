@@ -62,17 +62,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$APP" "$RUNNER_TEMP/Payload/"
           cd "$RUNNER_TEMP"
-          zip -qry VeyraBrowser-v0.1-unsigned.ipa Payload
-          shasum -a 256 VeyraBrowser-v0.1-unsigned.ipa > VeyraBrowser-v0.1-unsigned.sha256
-          ls -lh VeyraBrowser-v0.1-unsigned.ipa
+          zip -qry VeyraBrowser-v0.2-unsigned.ipa Payload
+          shasum -a 256 VeyraBrowser-v0.2-unsigned.ipa > VeyraBrowser-v0.2-unsigned.sha256
+          ls -lh VeyraBrowser-v0.2-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: VeyraBrowser-IPA
           path: |
-            ${{ runner.temp }}/VeyraBrowser-v0.1-unsigned.ipa
-            ${{ runner.temp }}/VeyraBrowser-v0.1-unsigned.sha256
+            ${{ runner.temp }}/VeyraBrowser-v0.2-unsigned.ipa
+            ${{ runner.temp }}/VeyraBrowser-v0.2-unsigned.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
