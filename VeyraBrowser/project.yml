@@ -19,15 +19,19 @@ targets:
         PRODUCT_NAME: VeyraBrowser
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "1"
-        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.2.0"
     info:
       path: VeyraBrowser/Info.plist
       properties:
         CFBundleDisplayName: Veyra
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.veyra.browser
+            CFBundleURLSchemes:
+              - veyra
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
