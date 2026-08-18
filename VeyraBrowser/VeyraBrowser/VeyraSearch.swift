@@ -6,16 +6,12 @@ struct VeyraSearchResult: Identifiable, Hashable {
     let title: String
     let url: URL
     let snippet: String
-
-    var host: String {
-        url.host?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString
-    }
+    var host: String { url.host?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString }
 }
 
 enum VeyraSearchError: LocalizedError {
     case invalidQuery
     case noResults
-
     var errorDescription: String? {
         switch self {
         case .invalidQuery: return "Пустой поисковый запрос"
@@ -41,14 +37,8 @@ struct VeyraSearchService {
         let (data, _) = try await URLSession.shared.data(for: request)
         guard let html = String(data: data, encoding: .utf8) else { throw VeyraSearchError.noResults }
 
-        let links = matches(
-            pattern: #"<a[^>]+class=\"[^\"]*result__a[^\"]*\"[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>"#,
-            in: html
-        )
-        let snippets = matches(
-            pattern: #"<(?:a|div)[^>]+class=\"[^\"]*result__snippet[^\"]*\"[^>]*>(.*?)</(?:a|div)>"#,
-            in: html
-        ).map { $0.last ?? "" }
+        let links = matches(pattern: #"<a[^>]+class=\"[^\"]*result__a[^\"]*\"[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>"#, in: html)
+        let snippets = matches(pattern: #"<(?:a|div)[^>]+class=\"[^\"]*result__snippet[^\"]*\"[^>]*>(.*?)</(?:a|div)>"#, in: html).map { $0.last ?? "" }
 
         var output: [VeyraSearchResult] = []
         for (index, match) in links.enumerated() {
@@ -60,7 +50,6 @@ struct VeyraSearchService {
             output.append(VeyraSearchResult(title: title, url: target, snippet: snippet))
             if output.count >= 18 { break }
         }
-
         guard !output.isEmpty else { throw VeyraSearchError.noResults }
         return output
     }
@@ -81,10 +70,9 @@ struct VeyraSearchService {
         var text = value
         if text.hasPrefix("//") { text = "https:" + text }
         guard let candidate = URL(string: text) else { return nil }
-
         if candidate.host?.contains("duckduckgo.com") == true,
-           let components = URLComponents(url: candidate, resolvingAgainstBaseURL: false),
-           let redirected = components.queryItems?.first(where: { $0.name == "uddg" })?.value,
+           let parts = URLComponents(url: candidate, resolvingAgainstBaseURL: false),
+           let redirected = parts.queryItems?.first(where: { $0.name == "uddg" })?.value,
            let direct = URL(string: redirected) {
             return direct
         }
@@ -92,8 +80,8 @@ struct VeyraSearchService {
     }
 
     private func cleanHTML(_ value: String) -> String {
-        let withoutTags = value.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
-        return decodeHTML(withoutTags)
+        let noTags = value.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        return decodeHTML(noTags)
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -103,14 +91,9 @@ struct VeyraSearchService {
         guard let data = value.data(using: .utf8),
               let attributed = try? NSAttributedString(
                 data: data,
-                options: [
-                    .documentType: NSAttributedString.DocumentType.html,
-                    .characterEncoding: String.Encoding.utf8.rawValue
-                ],
+                options: [.documentType: NSAttributedString.DocumentType.html, .characterEncoding: String.Encoding.utf8.rawValue],
                 documentAttributes: nil
-              ) else {
-            return value
-        }
+              ) else { return value }
         return attributed.string
     }
 }
@@ -120,15 +103,13 @@ final class VeyraSearchModel: ObservableObject {
     @Published var results: [VeyraSearchResult] = []
     @Published var isLoading = false
     @Published var error: String?
-
     private let service = VeyraSearchService()
 
     func load(_ query: String) async {
         isLoading = true
         error = nil
-        do {
-            results = try await service.search(query)
-        } catch {
+        do { results = try await service.search(query) }
+        catch {
             results = []
             self.error = error.localizedDescription
         }
@@ -145,18 +126,17 @@ struct VeyraSearchView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                header
-                    .padding(.horizontal, 18)
-                    .padding(.top, 54)
-                    .padding(.bottom, 18)
+                SearchHeader(
+                    query: $refinedQuery,
+                    resultCount: model.results.count,
+                    runSearch: runSearch,
+                    openAI: { store.showAI = true }
+                )
+                .padding(.horizontal, 18)
+                .padding(.top, 54)
+                .padding(.bottom, 18)
 
-                if model.isLoading {
-                    loadingView
-                } else if let error = model.error {
-                    errorView(error)
-                } else {
-                    resultList
-                }
+                searchContent
             }
             .padding(.bottom, 150)
         }
@@ -167,22 +147,46 @@ struct VeyraSearchView: View {
         }
     }
 
-    private var header: some View {
+    @ViewBuilder
+    private var searchContent: some View {
+        if model.isLoading {
+            SearchLoadingView().padding(.horizontal, 18)
+        } else if let error = model.error {
+            SearchErrorView(message: error) {
+                Task { await model.load(query) }
+            }
+        } else {
+            LazyVStack(spacing: 10) {
+                ForEach(model.results) { result in
+                    SearchResultRow(result: result) { store.open(result.url) }
+                }
+            }
+            .padding(.horizontal, 18)
+        }
+    }
+
+    private func runSearch() {
+        let clean = refinedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty { store.openSearch(clean) }
+    }
+}
+
+private struct SearchHeader: View {
+    @Binding var query: String
+    let resultCount: Int
+    let runSearch: () -> Void
+    let openAI: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
                 VeyraMark(size: 34)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("VEYRA SEARCH")
-                        .font(.system(size: 13, weight: .black, design: .rounded))
-                        .tracking(1.7)
-                    Text("быстрый поиск без чужого интерфейса")
-                        .font(.caption)
-                        .foregroundStyle(.veyraTextMuted)
+                    Text("VEYRA SEARCH").font(.system(size: 13, weight: .black, design: .rounded)).tracking(1.7)
+                    Text("поиск без чужого интерфейса").font(.caption).foregroundStyle(Color.veyraTextMuted)
                 }
                 Spacer()
-                Button {
-                    store.showAI = true
-                } label: {
+                Button(action: openAI) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 16, weight: .bold))
                         .frame(width: 38, height: 38)
@@ -191,148 +195,109 @@ struct VeyraSearchView: View {
             }
 
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.veyraTextMuted)
-                TextField("Поиск в Veyra", text: $refinedQuery)
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.veyraTextMuted)
+                TextField("Поиск в Veyra", text: $query)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .onSubmit {
-                        let clean = refinedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !clean.isEmpty { store.openSearch(clean) }
-                    }
-                if refinedQuery != query {
-                    Button {
-                        let clean = refinedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !clean.isEmpty { store.openSearch(clean) }
-                    } label: {
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 34, height: 34)
-                            .background(Color.veyraAccent, in: Circle())
-                    }
+                    .onSubmit(runSearch)
+                Button(action: runSearch) {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.black)
+                        .frame(width: 34, height: 34)
+                        .background(Color.veyraAccent, in: Circle())
                 }
             }
             .padding(.leading, 16)
             .padding(.trailing, 8)
             .frame(height: 54)
-            .veyraCard(cornerRadius: 19)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Color.white.opacity(0.07)))
 
             HStack(spacing: 8) {
                 Label("Web", systemImage: "globe")
                 Text("•")
-                Text("\(model.results.count) результатов")
+                Text("\(resultCount) результатов")
                 Spacer()
-                Button("Спросить AI") {
-                    store.showAI = true
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.veyraAccent)
+                Button("Спросить AI", action: openAI).font(.caption.weight(.semibold)).foregroundStyle(Color.veyraAccent)
             }
             .font(.caption)
-            .foregroundStyle(.veyraTextMuted)
+            .foregroundStyle(Color.veyraTextMuted)
         }
     }
+}
 
-    private var loadingView: some View {
-        VStack(spacing: 14) {
+private struct SearchResultRow: View {
+    let result: VeyraSearchResult
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 9) {
+                resultMeta
+                Text(result.title)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                if !result.snippet.isEmpty {
+                    Text(result.snippet)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.white.opacity(0.58))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(3)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.055)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var resultMeta: some View {
+        HStack(spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06))
+                Text(String(result.host.prefix(1)).uppercased()).font(.caption2.weight(.black)).foregroundStyle(Color.veyraAccent)
+            }
+            .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(result.host).font(.caption.weight(.semibold)).foregroundStyle(Color.white.opacity(0.72))
+                Text(result.url.absoluteString).font(.caption2).foregroundStyle(Color.veyraTextMuted).lineLimit(1)
+            }
+            Spacer()
+            Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(Color.veyraTextMuted)
+        }
+    }
+}
+
+private struct SearchLoadingView: View {
+    var body: some View {
+        VStack(spacing: 12) {
             ForEach(0..<6, id: \.self) { _ in
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(Color.white.opacity(0.045))
-                    .frame(height: 112)
-                    .overlay(alignment: .leading) {
-                        VStack(alignment: .leading, spacing: 9) {
-                            RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)).frame(width: 120, height: 9)
-                            RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.1)).frame(width: 240, height: 14)
-                            RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.06)).frame(height: 9)
-                        }
-                        .padding(18)
-                    }
+                    .frame(height: 108)
             }
         }
-        .padding(.horizontal, 18)
         .redacted(reason: .placeholder)
     }
+}
 
-    private var resultList: some View {
-        LazyVStack(spacing: 10) {
-            ForEach(model.results) { result in
-                Button {
-                    store.open(result.url)
-                } label: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        HStack(spacing: 9) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(Color.white.opacity(0.06))
-                                Text(String(result.host.prefix(1)).uppercased())
-                                    .font(.caption2.weight(.black))
-                                    .foregroundStyle(.veyraAccent)
-                            }
-                            .frame(width: 30, height: 30)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(result.host)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.white.opacity(0.72))
-                                Text(result.url.absoluteString)
-                                    .font(.caption2)
-                                    .foregroundStyle(.veyraTextMuted)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Image(systemName: "arrow.up.right")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.veyraTextMuted)
-                        }
-
-                        Text(result.title)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-
-                        if !result.snippet.isEmpty {
-                            Text(result.snippet)
-                                .font(.subheadline)
-                                .foregroundStyle(Color.white.opacity(0.58))
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(3)
-                        }
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(Color.white.opacity(0.035))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                    .stroke(Color.white.opacity(0.055), lineWidth: 1)
-                            )
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 18)
-    }
-
-    private func errorView(_ message: String) -> some View {
+private struct SearchErrorView: View {
+    let message: String
+    let retry: () -> Void
+    var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "antenna.radiowaves.left.and.right.slash")
                 .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(.veyraTextMuted)
-            Text("Поиск не ответил")
-                .font(.headline)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.veyraTextMuted)
-                .multilineTextAlignment(.center)
-            Button("Повторить") {
-                Task { await model.load(query) }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.veyraAccent)
+                .foregroundStyle(Color.veyraTextMuted)
+            Text("Поиск не ответил").font(.headline)
+            Text(message).font(.subheadline).foregroundStyle(Color.veyraTextMuted).multilineTextAlignment(.center)
+            Button("Повторить", action: retry).buttonStyle(.borderedProminent).tint(Color.veyraAccent)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 70)

@@ -6,81 +6,114 @@ struct TabSwitcherView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(store.tabs) { tab in
-                        Button {
-                            store.select(tab.id)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 13) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .fill(tab.id == store.selectedID ? Color.veyraAccent.opacity(0.13) : Color.white.opacity(0.04))
-                                    Image(systemName: icon(for: tab))
-                                        .foregroundStyle(tab.id == store.selectedID ? .veyraAccent : .veyraTextMuted)
-                                }
-                                .frame(width: 48, height: 48)
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(tab.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        if tab.isPrivate {
-                                            Image(systemName: "eye.slash.fill")
-                                                .font(.caption2)
-                                                .foregroundStyle(.veyraAccent)
-                                        }
-                                    }
-                                    Text(subtitle(for: tab))
-                                        .font(.caption)
-                                        .foregroundStyle(.veyraTextMuted)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                Button { store.close(tab.id) } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(.veyraTextMuted)
-                                        .frame(width: 34, height: 34)
-                                        .background(Color.white.opacity(0.035), in: Circle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(12)
-                            .background(Color.white.opacity(0.028), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .stroke(tab.id == store.selectedID ? Color.veyraAccent.opacity(0.16) : Color.white.opacity(0.045), lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(14)
-            }
-            .background(Color.veyraBackground)
-            .navigationTitle("Вкладки")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { store.privateMode.toggle() } label: {
-                        Image(systemName: store.privateMode ? "eye.slash.fill" : "eye")
-                            .foregroundStyle(store.privateMode ? .veyraAccent : .veyraTextMuted)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.newTab()
-                        dismiss()
-                    } label: { Image(systemName: "plus") }
-                }
-            }
+            tabList
+                .background(Color.veyraBackground)
+                .navigationTitle("Вкладки")
+                .toolbar { toolbarContent }
         }
     }
 
-    private func icon(for tab: BrowserTab) -> String {
+    private var tabList: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                ForEach(store.tabs) { tab in
+                    TabRow(
+                        tab: tab,
+                        selected: tab.id == store.selectedID,
+                        select: {
+                            store.select(tab.id)
+                            dismiss()
+                        },
+                        close: { store.close(tab.id) }
+                    )
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { store.privateMode.toggle() } label: {
+                Image(systemName: store.privateMode ? "eye.slash.fill" : "eye")
+                    .foregroundStyle(store.privateMode ? Color.veyraAccent : Color.veyraTextMuted)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                store.newTab()
+                dismiss()
+            } label: {
+                Image(systemName: "plus")
+            }
+        }
+    }
+}
+
+private struct TabRow: View {
+    @ObservedObject var tab: BrowserTab
+    let selected: Bool
+    let select: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Button(action: select) {
+                HStack(spacing: 13) {
+                    iconBox
+                    labels
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color.veyraTextMuted)
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.035), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.028), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(selected ? Color.veyraAccent.opacity(0.16) : Color.white.opacity(0.045)))
+    }
+
+    private var iconBox: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(selected ? Color.veyraAccent.opacity(0.13) : Color.white.opacity(0.04))
+            Image(systemName: iconName)
+                .foregroundStyle(selected ? Color.veyraAccent : Color.veyraTextMuted)
+        }
+        .frame(width: 48, height: 48)
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(tab.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                if tab.isPrivate {
+                    Image(systemName: "eye.slash.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Color.veyraAccent)
+                }
+            }
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(Color.veyraTextMuted)
+                .lineLimit(1)
+        }
+    }
+
+    private var iconName: String {
         switch tab.surface {
         case .home: return "v.circle.fill"
         case .search: return "magnifyingglass"
@@ -88,7 +121,7 @@ struct TabSwitcherView: View {
         }
     }
 
-    private func subtitle(for tab: BrowserTab) -> String {
+    private var subtitle: String {
         switch tab.surface {
         case .home: return "Veyra Home"
         case .search: return "Поиск: \(tab.searchQuery)"
@@ -104,53 +137,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Приватность") {
-                    Toggle(isOn: $store.blockerEnabled) {
-                        Label("Блокировать рекламу и трекеры", systemImage: "shield.lefthalf.filled")
-                    }
-                    Toggle(isOn: $store.privateMode) {
-                        Label("Новые вкладки приватные", systemImage: "eye.slash.fill")
-                    }
-                }
-
-                Section("Veyra AI") {
-                    HStack {
-                        Label("Контекст текущей страницы", systemImage: "doc.text.magnifyingglass")
-                        Spacer()
-                        Toggle("", isOn: $store.aiUsePageContext).labelsHidden()
-                    }
-                    Button {
-                        store.showSettings = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { store.showAI = true }
-                    } label: {
-                        Label("Открыть Veyra AI", systemImage: "sparkles")
-                    }
-                    Button { ChatGPTShortcutBridge.openShortcuts() } label: {
-                        Label("Настроить Veyra AI Bridge", systemImage: "link")
-                    }
-                }
-
-                Section("Поиск") {
-                    HStack {
-                        Label("Поисковик", systemImage: "magnifyingglass")
-                        Spacer()
-                        Text("Veyra Search").foregroundStyle(.veyraTextMuted)
-                    }
-                    Text("Результаты рисует сам браузер Veyra. Чужая поисковая страница больше не открывается.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("О Veyra") {
-                    HStack {
-                        Text("Версия")
-                        Spacer()
-                        Text("0.2.0").foregroundStyle(.secondary)
-                    }
-                    Text("WebKit отвечает только за отображение сайтов; интерфейс, поиск и AI-слой принадлежат Veyra.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                privacySection
+                aiSection
+                searchSection
+                aboutSection
             }
             .scrollContentBackground(.hidden)
             .background(Color.veyraBackground)
@@ -160,6 +150,60 @@ struct SettingsView: View {
                     Button("Готово") { dismiss() }
                 }
             }
+        }
+    }
+
+    private var privacySection: some View {
+        Section("Приватность") {
+            Toggle(isOn: $store.blockerEnabled) {
+                Label("Блокировать рекламу и трекеры", systemImage: "shield.lefthalf.filled")
+            }
+            Toggle(isOn: $store.privateMode) {
+                Label("Новые вкладки приватные", systemImage: "eye.slash.fill")
+            }
+        }
+    }
+
+    private var aiSection: some View {
+        Section("Veyra AI") {
+            Toggle(isOn: $store.aiUsePageContext) {
+                Label("Контекст текущей страницы", systemImage: "doc.text.magnifyingglass")
+            }
+            Button {
+                store.showSettings = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { store.showAI = true }
+            } label: {
+                Label("Открыть Veyra AI", systemImage: "sparkles")
+            }
+            Button { ChatGPTShortcutBridge.openShortcuts() } label: {
+                Label("Настроить Veyra AI Bridge", systemImage: "link")
+            }
+        }
+    }
+
+    private var searchSection: some View {
+        Section("Поиск") {
+            HStack {
+                Label("Поисковик", systemImage: "magnifyingglass")
+                Spacer()
+                Text("Veyra Search").foregroundStyle(Color.veyraTextMuted)
+            }
+            Text("Результаты рисует сам браузер Veyra. Чужая поисковая страница больше не открывается.")
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+        }
+    }
+
+    private var aboutSection: some View {
+        Section("О Veyra") {
+            HStack {
+                Text("Версия")
+                Spacer()
+                Text("0.2.0").foregroundStyle(Color.secondary)
+            }
+            Text("WebKit отвечает за отображение сайтов; интерфейс, поиск и AI-слой принадлежат Veyra.")
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
         }
     }
 }
