@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -55,6 +55,7 @@ jobs:
           file "$APP/VeyraBrowser"
           lipo -info "$APP/VeyraBrowser"
 
+          rm -rf "$RUNNER_TEMP/Payload"
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$APP" "$RUNNER_TEMP/Payload/"
           cd "$RUNNER_TEMP"
@@ -62,7 +63,7 @@ jobs:
           shasum -a 256 VeyraBrowser-v0.1-unsigned.ipa > VeyraBrowser-v0.1-unsigned.sha256
           ls -lh VeyraBrowser-v0.1-unsigned.ipa
 
-      - name: Upload IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: VeyraBrowser-IPA
@@ -72,3 +73,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+      - name: Publish IPA into repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p builds
+          cp "$RUNNER_TEMP/VeyraBrowser-v0.1-unsigned.ipa" builds/VeyraBrowser-v0.1-unsigned.ipa
+          cp "$RUNNER_TEMP/VeyraBrowser-v0.1-unsigned.sha256" builds/VeyraBrowser-v0.1-unsigned.sha256
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add builds/VeyraBrowser-v0.1-unsigned.ipa builds/VeyraBrowser-v0.1-unsigned.sha256
+          if git diff --cached --quiet; then
+            echo "Build output is unchanged"
+            exit 0
+          fi
+          git commit -m "Publish Veyra Browser v0.1 IPA"
+          git push origin HEAD:main
