@@ -1,16 +1,15 @@
-name: Build UNDERFORGE IPA
+name: Build Veyra Browser IPA
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'Underforge/**'
-      - 'project.yml'
+      - 'VeyraBrowser-v0.1.zip'
       - '.github/workflows/build-ipa.yml'
 
 concurrency:
-  group: underforge-ipa
+  group: veyra-browser-ipa
   cancel-in-progress: true
 
 permissions:
@@ -23,47 +22,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Build one unsigned iPhone app
+      - name: Unpack Veyra Browser source
         shell: bash
         run: |
           set -euo pipefail
+          rm -rf "$RUNNER_TEMP/VeyraSource"
+          mkdir -p "$RUNNER_TEMP/VeyraSource"
+          unzip -q VeyraBrowser-v0.1.zip -d "$RUNNER_TEMP/VeyraSource"
+          test -f "$RUNNER_TEMP/VeyraSource/VeyraBrowser/VeyraBrowser.xcodeproj/project.pbxproj"
+
+      - name: Build unsigned iPhone app
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="$RUNNER_TEMP/VeyraSource/VeyraBrowser"
           xcodebuild \
-            -project Underforge.xcodeproj \
-            -scheme Underforge \
+            -project "$SRC/VeyraBrowser.xcodeproj" \
+            -scheme VeyraBrowser \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -derivedDataPath "$RUNNER_TEMP/VeyraDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY='' \
             clean build
 
-          APP="$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          PRODUCTS="$RUNNER_TEMP/VeyraDerivedData/Build/Products/Release-iphoneos"
+          APP="$(find "$PRODUCTS" -maxdepth 1 -name 'VeyraBrowser.app' -type d | head -n 1)"
           test -n "$APP"
-          file "$APP/UNDERFORGE"
-          lipo -info "$APP/UNDERFORGE"
+          test -f "$APP/VeyraBrowser"
+          file "$APP/VeyraBrowser"
+          lipo -info "$APP/VeyraBrowser"
 
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$APP" "$RUNNER_TEMP/Payload/"
           cd "$RUNNER_TEMP"
-          zip -qry UNDERFORGE-unsigned.ipa Payload
-          shasum -a 256 UNDERFORGE-unsigned.ipa > UNDERFORGE-unsigned.sha256
-          ls -lh UNDERFORGE-unsigned.ipa
+          zip -qry VeyraBrowser-v0.1-unsigned.ipa Payload
+          shasum -a 256 VeyraBrowser-v0.1-unsigned.ipa > VeyraBrowser-v0.1-unsigned.sha256
+          ls -lh VeyraBrowser-v0.1-unsigned.ipa
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: UNDERFORGE-IPA
+          name: VeyraBrowser-IPA
           path: |
-            ${{ runner.temp }}/UNDERFORGE-unsigned.ipa
-            ${{ runner.temp }}/UNDERFORGE-unsigned.sha256
+            ${{ runner.temp }}/VeyraBrowser-v0.1-unsigned.ipa
+            ${{ runner.temp }}/VeyraBrowser-v0.1-unsigned.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
