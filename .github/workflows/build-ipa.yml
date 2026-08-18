@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'VeyraBrowser-v0.1.zip'
+      - 'VeyraBrowser/**'
       - '.github/workflows/build-ipa.yml'
   pull_request:
     branches: [main]
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -24,22 +24,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unpack Veyra Browser source
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf "$RUNNER_TEMP/VeyraSource"
-          mkdir -p "$RUNNER_TEMP/VeyraSource"
-          unzip -q VeyraBrowser-v0.1.zip -d "$RUNNER_TEMP/VeyraSource"
-          test -f "$RUNNER_TEMP/VeyraSource/VeyraBrowser/VeyraBrowser.xcodeproj/project.pbxproj"
+          cd VeyraBrowser
+          xcodegen generate
+          test -f VeyraBrowser.xcodeproj/project.pbxproj
 
       - name: Build unsigned iPhone app
         shell: bash
         run: |
           set -euo pipefail
-          SRC="$RUNNER_TEMP/VeyraSource/VeyraBrowser"
           xcodebuild \
-            -project "$SRC/VeyraBrowser.xcodeproj" \
+            -project VeyraBrowser/VeyraBrowser.xcodeproj \
             -scheme VeyraBrowser \
             -configuration Release \
             -sdk iphoneos \
@@ -51,8 +52,8 @@ jobs:
             clean build
 
           PRODUCTS="$RUNNER_TEMP/VeyraDerivedData/Build/Products/Release-iphoneos"
-          APP="$(find "$PRODUCTS" -maxdepth 1 -name 'VeyraBrowser.app' -type d | head -n 1)"
-          test -n "$APP"
+          APP="$PRODUCTS/VeyraBrowser.app"
+          test -d "$APP"
           test -f "$APP/VeyraBrowser"
           file "$APP/VeyraBrowser"
           lipo -info "$APP/VeyraBrowser"
@@ -75,21 +76,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-
-      - name: Publish IPA into repository
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p builds
-          cp "$RUNNER_TEMP/VeyraBrowser-v0.1-unsigned.ipa" builds/VeyraBrowser-v0.1-unsigned.ipa
-          cp "$RUNNER_TEMP/VeyraBrowser-v0.1-unsigned.sha256" builds/VeyraBrowser-v0.1-unsigned.sha256
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add builds/VeyraBrowser-v0.1-unsigned.ipa builds/VeyraBrowser-v0.1-unsigned.sha256
-          if git diff --cached --quiet; then
-            echo "Build output is unchanged"
-            exit 0
-          fi
-          git commit -m "Publish Veyra Browser v0.1 IPA"
-          git push origin HEAD:main
