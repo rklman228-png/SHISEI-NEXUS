@@ -1,0 +1,6 @@
+# Two new greeting encounters under v1.4 episodic scene binding. Each SAY includes the same familiar caregiver sensory identity followed by the neutral greeting; the encounters are separated beyond the maximum scene span so they remain distinct lived episodes. No requested response, correctness signal or reward is supplied.
+SAY	hi
+WAIT	1200
+SAY	hi
+WAIT	1200
+SLEEP	1400
