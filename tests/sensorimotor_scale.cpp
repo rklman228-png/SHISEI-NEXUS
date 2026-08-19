@@ -43,9 +43,13 @@ int main() {
     // this test supplies a desired actuator or correct answer.
     const auto byte = static_cast<unsigned char>(self_output.front());
 
-    // Let the just-used actuator leave refractory state and discard any further
-    // spontaneous babble before presenting its experienced sensory consequence.
+    // Let the just-used actuator leave refractory state, then consolidate the
+    // experienced action→sensation relationship through ordinary sleep. The
+    // important regression is that a sensory event immediately after waking is
+    // still allowed to become an action; there is no artificial wake blackout.
     brain.think(40);
+    (void)brain.take_text_output();
+    brain.sleep(500);
     (void)brain.take_text_output();
 
     const std::string cue(1, static_cast<char>(byte));
@@ -57,7 +61,7 @@ int main() {
         return static_cast<unsigned char>(c) == byte;
     });
 
-    std::cout << "production_scale_echo byte=" << static_cast<unsigned>(byte)
+    std::cout << "production_scale_wake_echo byte=" << static_cast<unsigned>(byte)
               << " response_bytes=" << response.size()
               << " echoed=" << echoed << '\n';
     assert(echoed);
