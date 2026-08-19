@@ -51,7 +51,6 @@ void Brain::initialize() {
 
     motor_votes_.fill(0);
     motor_channel_suppress_until_ms_.fill(0);
-    motor_channel_command_until_ms_.fill(0);
     motor_output_.clear();
     next_motor_decode_ms_ = 0;
     motor_suppress_until_ms_ = 0;
@@ -118,22 +117,6 @@ void Brain::apply_due_events() {
 
     for (const auto& ev : events) {
         if (ev.target >= cfg_.neurons) continue;
-
-        const auto mbegin = motor_begin();
-        if (!sleeping_ && ev.target >= mbegin && ev.amplitude >= 0.45F && cfg_.fanout != 0) {
-            const auto source = static_cast<std::uint32_t>(ev.edge_index / cfg_.fanout);
-            if (source < mbegin) {
-                const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
-                const auto relative = ev.target - mbegin;
-                const auto byte = count < 256U
-                    ? (relative & 0xFFU)
-                    : std::min<std::uint32_t>(255U, (relative * 256U) / count);
-                if (clock_.now_ms() >= motor_channel_suppress_until_ms_[byte]) {
-                    motor_channel_command_until_ms_[byte] = clock_.now_ms() + 20U;
-                }
-            }
-        }
-
         const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);
         dendrite_v_[static_cast<std::size_t>(ev.target) * cfg_.dendrites_per_neuron + branch] += ev.amplitude;
         record_recent_input(ev.target, ev.edge_index);
