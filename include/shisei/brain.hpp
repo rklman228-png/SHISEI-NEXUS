@@ -40,8 +40,6 @@ public:
     void tick();
     void stimulate(std::uint32_t neuron, float amplitude);
 
-    // Sensory experience only. These methods contain no answer, label, token,
-    // word boundary or desired behavior.
     void present_text(std::string_view utf8, std::uint32_t frame_ms = 5);
     void present_sensory_pattern(std::span<const std::uint32_t> sensory_neurons,
                                  float amplitude = 20.0F,
@@ -62,6 +60,7 @@ public:
     [[nodiscard]] Network& network_mut() noexcept { return network_; }
     [[nodiscard]] const SubjectiveClock& clock() const noexcept { return clock_; }
     [[nodiscard]] const MemorySystem& memory() const noexcept { return memory_; }
+    [[nodiscard]] std::size_t modified_synapse_count() const noexcept { return dirty_edges_.size(); }
 
 private:
     struct RecentInput {
@@ -86,15 +85,16 @@ private:
     void replay_episode(const Episode& episode, float amplitude);
     void sleep_maintenance();
 
-    // Generic experience-driven structural plasticity. It receives only neuron
-    // IDs and spike timing. It cannot know whether an event was text, vision,
-    // a word, a grammatical role, a correct answer, etc.
     void record_coactivity(std::uint32_t neuron);
     void structural_association_pass();
     bool associate_temporal_pair(std::uint32_t source,
                                  std::uint32_t target,
                                  std::uint32_t delay_ms,
                                  float gain);
+
+    // The initial graph is deterministic from BrainConfig::seed. Checkpoints
+    // therefore persist only synapses that diverged from that baseline.
+    void mark_edge_dirty(std::uint64_t edge_index);
 
     [[nodiscard]] std::uint32_t motor_begin() const noexcept;
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
@@ -132,15 +132,17 @@ private:
     bool recording_experience_ = false;
     bool sleeping_ = false;
 
-    // Fixed-size recent spike ring used only by generic temporal Hebbian
-    // growth. It stores no symbolic sequence or phrase.
     std::vector<CoactivityTrace> coactivity_;
     std::uint32_t coactivity_head_ = 0;
     std::uint32_t coactivity_count_ = 0;
     std::uint64_t next_association_ms_ = 0;
 
-    // Text motor organ. The mapping from actuator population to output byte is
-    // physiology of the text embodiment, not vocabulary or meaning.
+    // 1 bit per structural edge + a compact ordered dirty list. At 100M
+    // synapses the bitset costs ~12.5 MB, while early checkpoints avoid writing
+    // ~800 MB of deterministic baseline edges.
+    std::vector<std::uint8_t> dirty_edge_bits_;
+    std::vector<std::uint64_t> dirty_edges_;
+
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
     std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};

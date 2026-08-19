@@ -73,12 +73,17 @@ void Brain::sleep_maintenance() {
     if (edges.empty()) return;
 
     for (std::uint32_t i = 0; i < cfg_.structural_maintenance_samples; ++i) {
-        auto& syn = edges[static_cast<std::size_t>(maintenance_rng_.next() % edges.size())];
+        const auto edge_index = maintenance_rng_.next() % edges.size();
+        auto& syn = edges[static_cast<std::size_t>(edge_index)];
         if (!syn.plastic() || syn.dormant()) continue;
         const float w = std::abs(syn.weight());
-        if (w > 2.5F) syn.add_weight(syn.weight() > 0 ? -0.002F : 0.002F);
+        if (w > 2.5F) {
+            syn.add_weight(syn.weight() > 0 ? -0.002F : 0.002F);
+            mark_edge_dirty(edge_index);
+        }
         if (w < 0.010F) {
             syn.set_dormant(true);
+            mark_edge_dirty(edge_index);
             ++stats_.pruned_synapses;
         }
     }
@@ -87,6 +92,7 @@ void Brain::sleep_maintenance() {
         const auto edge_index = maintenance_rng_.next() % edges.size();
         if (!edges[static_cast<std::size_t>(edge_index)].dormant()) continue;
         network_.regrow(edge_index, maintenance_rng_);
+        mark_edge_dirty(edge_index);
         ++stats_.regrown_synapses;
     }
 

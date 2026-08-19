@@ -45,6 +45,10 @@ void Brain::initialize() {
     coactivity_count_ = 0;
     next_association_ms_ = cfg_.association_period_ms;
 
+    const auto edge_count = network_.edges().size();
+    dirty_edge_bits_.assign((edge_count + 7U) / 8U, 0);
+    dirty_edges_.clear();
+
     motor_votes_.fill(0);
     motor_channel_suppress_until_ms_.fill(0);
     motor_channel_command_until_ms_.fill(0);
@@ -61,6 +65,15 @@ void Brain::initialize() {
     sleeping_ = false;
     modulator_ = 0.0F;
     stats_ = {};
+}
+
+void Brain::mark_edge_dirty(std::uint64_t edge_index) {
+    if (edge_index >= network_.edges().size()) return;
+    const auto byte = static_cast<std::size_t>(edge_index >> 3U);
+    const auto mask = static_cast<std::uint8_t>(1U << (edge_index & 7U));
+    if ((dirty_edge_bits_[byte] & mask) != 0) return;
+    dirty_edge_bits_[byte] |= mask;
+    dirty_edges_.push_back(edge_index);
 }
 
 void Brain::activate(std::uint32_t neuron) {
@@ -106,8 +119,6 @@ void Brain::apply_due_events() {
     for (const auto& ev : events) {
         if (ev.target >= cfg_.neurons) continue;
 
-        // The text actuator only accepts a fresh cortical command. Residual
-        // motor spikes alone cannot repeatedly print a byte.
         const auto mbegin = motor_begin();
         if (!sleeping_ && ev.target >= mbegin && ev.amplitude >= 0.45F && cfg_.fanout != 0) {
             const auto source = static_cast<std::uint32_t>(ev.edge_index / cfg_.fanout);
@@ -145,6 +156,7 @@ void Brain::potentiate_recent_inputs(std::uint32_t neuron) {
         const float window = std::exp(-static_cast<float>(age) / 10.0F);
         const float sleep_gain = sleeping_ ? 1.35F : 1.0F;
         syn.add_weight((0.0025F + 0.004F * std::max(0.0F, modulator_)) * window * sleep_gain);
+        mark_edge_dirty(r.edge_index);
     }
 }
 
@@ -191,6 +203,7 @@ void Brain::emit_spike(std::uint32_t neuron) {
                 if (age <= 20) {
                     const float window = std::exp(-static_cast<float>(age) / 10.0F);
                     syn.add_weight(-0.0020F * window * (sleeping_ ? 1.15F : 1.0F));
+                    mark_edge_dirty(idx);
                 }
             }
         }
@@ -219,13 +232,11 @@ bool Brain::associate_temporal_pair(std::uint32_t source,
         auto& syn = edges[static_cast<std::size_t>(idx)];
         if (syn.target == target && syn.plastic() && !syn.dormant()) {
             syn.add_weight(0.0035F * gain);
+            mark_edge_dirty(idx);
             return true;
         }
     }
 
-    // Structural growth is conservative: only dormant or genuinely weak
-    // plastic axons are reused. No semantic target is supplied; the target is
-    // simply another neuron that fired nearby in time.
     std::uint64_t candidate = end;
     float weakest = std::numeric_limits<float>::max();
     const auto span = end - begin;
@@ -257,6 +268,7 @@ bool Brain::associate_temporal_pair(std::uint32_t source,
     syn.meta = static_cast<std::uint8_t>((syn.meta & PackedSynapse::kCompartmentMask) |
                                          PackedSynapse::kPlastic);
     syn.set_dormant(false);
+    mark_edge_dirty(candidate);
     return true;
 }
 
@@ -284,11 +296,9 @@ void Brain::structural_association_pass() {
             ++stats_.temporal_associations;
         }
 
-        // Very near-synchronous activity can grow a weak reverse link too. This
-        // is generic correlation learning and lets self-generated motor actions
-        // acquire inverse sensory associations through their own reafference.
         if (dt <= 12U && (maintenance_rng_.next() & 3ULL) == 0ULL) {
-            if (associate_temporal_pair(b.neuron, a.neuron, std::max<std::uint32_t>(1U, dt), gain * 0.65F)) {
+            if (associate_temporal_pair(b.neuron, a.neuron,
+                                        std::max<std::uint32_t>(1U, dt), gain * 0.65F)) {
                 ++stats_.temporal_associations;
             }
         }
