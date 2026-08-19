@@ -9,6 +9,7 @@
 #include "shisei/tiering.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string_view>
 #include <vector>
 
@@ -19,6 +20,8 @@ struct BrainStats {
     std::uint64_t total_spikes = 0;
     std::uint64_t total_synaptic_events = 0;
     std::uint64_t memory_replays = 0;
+    std::uint64_t pruned_synapses = 0;
+    std::uint64_t regrown_synapses = 0;
     std::uint32_t active_neurons = 0;
     std::uint32_t episodic_memories = 0;
 };
@@ -34,6 +37,9 @@ public:
     void sleep(std::uint32_t subjective_ms);
     void set_modulatory_signal(float value) noexcept;
 
+    void save_checkpoint(const std::filesystem::path& path) const;
+    void load_checkpoint(const std::filesystem::path& path);
+
     [[nodiscard]] const BrainStats& stats() const noexcept { return stats_; }
     [[nodiscard]] const Network& network() const noexcept { return network_; }
     [[nodiscard]] Network& network_mut() noexcept { return network_; }
@@ -42,7 +48,7 @@ public:
 
 private:
     struct RecentInput {
-        std::uint32_t edge_index_lo = 0;
+        std::uint64_t edge_index = 0;
         std::uint32_t time_ms_lo = 0;
     };
 
@@ -50,7 +56,7 @@ private:
     void apply_due_events();
     void update_active_neurons();
     void emit_spike(std::uint32_t neuron);
-    void record_recent_input(std::uint32_t target, std::uint32_t edge_index_lo);
+    void record_recent_input(std::uint32_t target, std::uint64_t edge_index);
     void potentiate_recent_inputs(std::uint32_t neuron);
     void begin_experience();
     void remember_experience(const std::vector<std::uint32_t>& cue);

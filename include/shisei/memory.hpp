@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace shisei {
@@ -32,6 +32,7 @@ public:
     void clear() { episodes_.clear(); }
     [[nodiscard]] std::size_t size() const noexcept { return episodes_.size(); }
     [[nodiscard]] const std::vector<Episode>& episodes() const noexcept { return episodes_; }
+    void restore(std::vector<Episode> episodes) { episodes_ = std::move(episodes); }
 
     void record(std::uint64_t now_ms,
                 std::span<const std::uint32_t> cue,

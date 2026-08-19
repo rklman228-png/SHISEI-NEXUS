@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace shisei {
@@ -30,7 +31,7 @@ public:
         for (std::uint32_t i = 0; i < order.size(); ++i) order[i] = i;
         const auto selected = std::min(order.size(), hot_budget + warm_budget);
         std::partial_sort(order.begin(), order.begin() + selected, order.end(),
-            [&](auto a, auto b) { return heat_[a].score > heat_[b].score; });
+                          [&](auto a, auto b) { return heat_[a].score > heat_[b].score; });
         for (auto& h : heat_) h.tier = Tier::Cold;
         std::size_t pos = 0;
         for (; pos < order.size() && pos < hot_budget; ++pos) heat_[order[pos]].tier = Tier::Hot;
@@ -38,6 +39,7 @@ public:
     }
 
     [[nodiscard]] const std::vector<EnsembleHeat>& states() const noexcept { return heat_; }
+    void restore_states(std::vector<EnsembleHeat> states) { heat_ = std::move(states); }
 
 private:
     std::vector<EnsembleHeat> heat_;
