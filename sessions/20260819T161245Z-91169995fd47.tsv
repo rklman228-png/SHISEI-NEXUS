@@ -1,0 +1,7 @@
+# Chosen after Shisei answered caregiver w with wt. Mirror her own newly produced two-element sequence once; no target response, correctness label or reward is supplied.
+SAY	wt
+WAIT	250
+WAIT	500
+WAIT	1000
+WAIT	2000
+SLEEP	5000
