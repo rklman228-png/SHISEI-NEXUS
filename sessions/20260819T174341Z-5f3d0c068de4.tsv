@@ -1,0 +1,5 @@
+# Isolated canonical neutral control. No familiar caregiver presence and no speech occur anywhere in this session. The only external event is an unrelated stable sensory pattern; no target response, correctness signal or reward is supplied.
+SENSE	0xC01D5EED
+WAIT	300
+WAIT	600
+SLEEP	1000
