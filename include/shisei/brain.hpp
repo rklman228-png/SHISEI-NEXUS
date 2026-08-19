@@ -32,8 +32,6 @@ struct BrainStats {
     std::uint32_t episodic_memories = 0;
 };
 
-// Read-only developer telemetry. It observes the same motor competition that
-// the brain actually used; it cannot inject a desired action or alter state.
 struct MotorWindowTelemetry {
     std::uint64_t decoded_at_ms = 0;
     std::uint16_t best_votes = 0;
@@ -142,7 +140,9 @@ private:
     std::vector<std::uint8_t> recent_head_;
 
     std::vector<std::uint32_t> experience_spikes_;
+    std::vector<std::uint16_t> experience_offsets_ms_;
     std::vector<std::uint32_t> experience_stamp_;
+    std::uint64_t experience_started_ms_ = 0;
     std::uint32_t experience_epoch_ = 1;
     bool recording_experience_ = false;
     bool sleeping_ = false;
@@ -157,10 +157,6 @@ private:
 
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
-    // This array occupies a legacy v8 checkpoint slot that used to hold a
-    // discarded command-gating mechanism. It is now purely intrinsic state:
-    // each entry is the subjective time until that motor primitive stops being
-    // "recent" for spontaneous exploration. No entry can command an action.
     std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};
     MotorWindowTelemetry motor_telemetry_{};
     std::string motor_output_;
