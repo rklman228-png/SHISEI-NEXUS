@@ -1,0 +1,6 @@
+# First canonical v1.5 experience. Two ordinary greeting encounters form new temporally ordered episodic scenes; they are separated beyond the scene span and followed by sleep. Old v8 memories are preserved without invented timing. No requested response, correctness signal or reward is supplied.
+SAY	hi
+WAIT	1200
+SAY	hi
+WAIT	1200
+SLEEP	1200
