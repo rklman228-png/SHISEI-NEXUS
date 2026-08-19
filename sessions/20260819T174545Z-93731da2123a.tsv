@@ -1,0 +1,5 @@
+# Isolated canonical familiar-context probe. The same stable caregiver sensory identity appears without any spoken sound. No target response, correctness signal or reward is supplied.
+PRESENCE
+WAIT	300
+WAIT	600
+SLEEP	1000
