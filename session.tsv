@@ -1,4 +1,4 @@
-# Live caregiver contact. No target response, no lesson sequence, no labels.
+# Live caregiver contact retry after persistence fix. No target response, no lesson sequence, no labels.
 PRESENCE
 WAIT	120000
 SLEEP	30000
