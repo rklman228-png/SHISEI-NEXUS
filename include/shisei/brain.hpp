@@ -57,7 +57,6 @@ public:
     [[nodiscard]] const BrainStats& stats() const noexcept { return stats_; }
     [[nodiscard]] const BrainConfig& config() const noexcept { return cfg_; }
     [[nodiscard]] const Network& network() const noexcept { return network_; }
-    [[nodiscard]] Network& network_mut() noexcept { return network_; }
     [[nodiscard]] const SubjectiveClock& clock() const noexcept { return clock_; }
     [[nodiscard]] const MemorySystem& memory() const noexcept { return memory_; }
     [[nodiscard]] std::size_t modified_synapse_count() const noexcept { return dirty_edges_.size(); }
@@ -92,8 +91,6 @@ private:
                                  std::uint32_t delay_ms,
                                  float gain);
 
-    // The initial graph is deterministic from BrainConfig::seed. Checkpoints
-    // therefore persist only synapses that diverged from that baseline.
     void mark_edge_dirty(std::uint64_t edge_index);
 
     [[nodiscard]] std::uint32_t motor_begin() const noexcept;
@@ -137,9 +134,8 @@ private:
     std::uint32_t coactivity_count_ = 0;
     std::uint64_t next_association_ms_ = 0;
 
-    // 1 bit per structural edge + a compact ordered dirty list. At 100M
-    // synapses the bitset costs ~12.5 MB, while early checkpoints avoid writing
-    // ~800 MB of deterministic baseline edges.
+    // Deterministic birth graph + experienced deltas. At 100M edges the dirty
+    // bitset costs ~12.5 MB and prevents duplicate delta entries.
     std::vector<std::uint8_t> dirty_edge_bits_;
     std::vector<std::uint64_t> dirty_edges_;
 
