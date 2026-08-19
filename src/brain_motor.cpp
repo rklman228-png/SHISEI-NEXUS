@@ -158,6 +158,14 @@ void Brain::decode_motor_window() {
     if (now < next_motor_decode_ms_) return;
     next_motor_decode_ms_ = now + kWindowMs;
 
+    motor_telemetry_.decoded_at_ms = now;
+    motor_telemetry_.votes = motor_votes_;
+    motor_telemetry_.best_votes = 0;
+    motor_telemetry_.runner_up_votes = 0;
+    motor_telemetry_.threshold = 0;
+    motor_telemetry_.winner = 0;
+    motor_telemetry_.emitted = false;
+
     if (sleeping_ || now < motor_suppress_until_ms_) {
         motor_votes_.fill(0);
         return;
@@ -182,6 +190,11 @@ void Brain::decode_motor_window() {
     const auto threshold = static_cast<std::uint16_t>(
         std::max<std::uint32_t>(1U, (cohort + 1U) / 2U));
 
+    motor_telemetry_.best_votes = best;
+    motor_telemetry_.runner_up_votes = second;
+    motor_telemetry_.threshold = threshold;
+    motor_telemetry_.winner = static_cast<std::uint8_t>(winner);
+
     // There is deliberately no external "fresh command" bit. If a coherent
     // motor population spikes strongly enough, it is an action. This is what
     // lets learned sensory/cortical paths eventually drive speech by themselves.
@@ -194,6 +207,7 @@ void Brain::decode_motor_window() {
 
         if (!same_too_soon) {
             motor_output_.push_back(static_cast<char>(winner));
+            motor_telemetry_.emitted = true;
             last_motor_byte_ = static_cast<std::uint8_t>(winner);
             last_motor_emit_ms_ = now;
             have_last_motor_byte_ = true;
