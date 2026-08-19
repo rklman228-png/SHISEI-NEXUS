@@ -23,16 +23,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Load canonical source and life
+      - name: Freeze caregiver input and load canonical life
         shell: bash
         run: |
           set -euo pipefail
+          cp session.tsv /tmp/caregiver-session.tsv
+          session_hash=$(sha256sum /tmp/caregiver-session.tsv | awk '{print $1}')
+          echo "SESSION_HASH=$session_hash" >> "$GITHUB_ENV"
+
           git fetch origin \
             refs/heads/main:refs/remotes/origin/main \
             refs/heads/life:refs/remotes/origin/life
           git show origin/life:state/shisei.chk > /tmp/shisei.chk
-          session_hash=$(sha256sum session.tsv | awk '{print $1}')
-          echo "SESSION_HASH=$session_hash" >> "$GITHUB_ENV"
+
           if git show origin/life:JOURNAL.md 2>/dev/null | grep -Fq "$session_hash"; then
             echo "This exact caregiver session was already applied to canonical life."
             exit 1
@@ -51,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          /tmp/shisei-build/shisei_nursery --session /tmp/shisei.chk "$GITHUB_WORKSPACE/session.tsv" \
+          /tmp/shisei-build/shisei_nursery --session /tmp/shisei.chk /tmp/caregiver-session.tsv \
             | tee /tmp/shisei_session.log
           bytes=$(stat -c%s /tmp/shisei.chk)
           echo "CHECKPOINT_BYTES=$bytes" >> "$GITHUB_ENV"
@@ -72,7 +75,7 @@ jobs:
           git checkout -B life origin/life
           mkdir -p state sessions
           cp /tmp/shisei.chk state/shisei.chk
-          cp "$GITHUB_WORKSPACE/session.tsv" "sessions/${stamp}-${short}.tsv"
+          cp /tmp/caregiver-session.tsv "sessions/${stamp}-${short}.tsv"
           cp /tmp/shisei_session.log "sessions/${stamp}-${short}.log"
 
           cat >> JOURNAL.md <<EOF
@@ -85,7 +88,7 @@ jobs:
           - checkpoint bytes: ${CHECKPOINT_BYTES}
           - checkpoint SHA-256: ${checkpoint_sha}
           - neural stats: ${stats}
-          - interaction was chosen externally by the caregiver after observing prior behavior; the brain received only the listed sensory events, speech and subjective time
+          - interaction was chosen externally by the caregiver after observing prior behavior; the brain received only the archived sensory events, speech and subjective time
           EOF
 
           git config user.name "Shisei Life Keeper"
