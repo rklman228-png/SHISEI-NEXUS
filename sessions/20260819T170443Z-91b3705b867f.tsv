@@ -1,0 +1,11 @@
+# Social-initiation probe. The familiar caregiver appears without speaking, followed by an unrelated neutral world pattern, then the same caregiver appears again. No speech target, requested response, correctness signal or reward is supplied. This compares spontaneous motor output after familiar social context against a non-social sensory control.
+PRESENCE
+WAIT	300
+WAIT	600
+SENSE	0xC01D5EED
+WAIT	300
+WAIT	600
+PRESENCE
+WAIT	300
+WAIT	600
+SLEEP	1200
