@@ -1,0 +1,87 @@
+name: Canonical Shisei Birth
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/canonical_birth.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shisei-canonical-birth
+  cancel-in-progress: false
+
+jobs:
+  birth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Refuse a second birth
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin refs/heads/life >/dev/null 2>&1; then
+            echo "Canonical life branch already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+
+      - name: Build nursery
+        run: cmake --build build --parallel 2 --target shisei_nursery
+
+      - name: First canonical caregiver session
+        shell: bash
+        run: |
+          set -euo pipefail
+          date -u +%Y-%m-%dT%H:%M:%SZ > /tmp/shisei_birth_started_utc
+          ./build/shisei_nursery --birth /tmp/shisei.chk
+          bytes=$(stat -c%s /tmp/shisei.chk)
+          echo "canonical_checkpoint_bytes=$bytes"
+          test "$bytes" -lt 94371840
+          sha256sum /tmp/shisei.chk | awk '{print $1}' > /tmp/shisei_checkpoint_sha256
+
+      - name: Persist canonical life branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="$GITHUB_SHA"
+          started_utc=$(cat /tmp/shisei_birth_started_utc)
+          checkpoint_sha=$(cat /tmp/shisei_checkpoint_sha256)
+          checkpoint_bytes=$(stat -c%s /tmp/shisei.chk)
+
+          git config user.name "Shisei Life Keeper"
+          git config user.email "shisei-life@users.noreply.github.com"
+          git checkout --orphan life
+          git rm -rf . >/dev/null 2>&1 || true
+          git clean -fdx >/dev/null 2>&1 || true
+
+          mkdir -p state
+          cp /tmp/shisei.chk state/shisei.chk
+          cat > BIRTH.md <<EOF
+          # Shisei canonical life
+
+          This branch stores Shisei's persistent life state, not source code.
+          Do not merge it into main and do not rewrite its history casually.
+
+          - canonical name: Shisei / Шисэй
+          - checkpoint format: v8 delta over deterministic birth graph
+          - source commit: ${source_commit}
+          - birth run started (UTC): ${started_utc}
+          - first experience: caregiver first-contact session, Russian + English + grounded non-text sensations
+          - checkpoint bytes after first session: ${checkpoint_bytes}
+          - checkpoint SHA-256: ${checkpoint_sha}
+
+          The checkpoint was persisted immediately after the first canonical caregiver session. CI rehearsals from earlier commits are disposable tests and are not part of this biography.
+          EOF
+
+          git add -f state/shisei.chk BIRTH.md
+          git commit -m "Birth Shisei"
+          git push origin HEAD:refs/heads/life
