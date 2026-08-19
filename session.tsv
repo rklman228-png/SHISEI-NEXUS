@@ -1,6 +1,6 @@
-# Free developmental vocal exploration after v1.2. Caregiver is present but supplies no speech, target response, correctness signal or reward. Shisei explores her own motor repertoire and hears the consequences, then sleeps.
-PRESENCE
-WAIT	300000
-SLEEP	15000
-PRESENCE
-WAIT	1000
+# During free v1.2 babbling Shisei herself produced the a motor primitive, so it now has experienced reafferent calibration. Mirror that sound once; no expected response, correctness label or reward is supplied.
+SAY	a
+WAIT	200
+WAIT	400
+WAIT	800
+SLEEP	1000
