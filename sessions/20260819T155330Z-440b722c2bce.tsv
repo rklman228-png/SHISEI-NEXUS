@@ -1,0 +1,8 @@
+# Chosen after Shisei herself produced w on v1.1. Caregiver mirrors that newly calibrated self-produced sound once; no target response or reward is supplied.
+SAY	w
+WAIT	200
+WAIT	400
+WAIT	800
+WAIT	1600
+WAIT	3200
+SLEEP	5000
