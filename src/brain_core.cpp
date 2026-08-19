@@ -37,6 +37,8 @@ void Brain::initialize() {
 
     active_.clear();
     experience_spikes_.clear();
+    experience_offsets_ms_.clear();
+    experience_started_ms_ = 0;
     queue_.clear();
     memory_.clear();
 
@@ -51,6 +53,7 @@ void Brain::initialize() {
 
     motor_votes_.fill(0);
     motor_channel_suppress_until_ms_.fill(0);
+    motor_channel_command_until_ms_.fill(0);
     motor_output_.clear();
     next_motor_decode_ms_ = 0;
     motor_suppress_until_ms_ = 0;
@@ -97,6 +100,8 @@ void Brain::set_modulatory_signal(float value) noexcept {
 void Brain::begin_experience() {
     recording_experience_ = true;
     experience_spikes_.clear();
+    experience_offsets_ms_.clear();
+    experience_started_ms_ = clock_.now_ms();
     ++experience_epoch_;
     if (experience_epoch_ == 0) {
         std::fill(experience_stamp_.begin(), experience_stamp_.end(), 0);
@@ -168,6 +173,11 @@ void Brain::emit_spike(std::uint32_t neuron) {
     if (recording_experience_ && experience_stamp_[neuron] != experience_epoch_) {
         experience_stamp_[neuron] = experience_epoch_;
         experience_spikes_.push_back(neuron);
+        const auto dt = clock_.now_ms() >= experience_started_ms_
+            ? clock_.now_ms() - experience_started_ms_
+            : 0ULL;
+        experience_offsets_ms_.push_back(static_cast<std::uint16_t>(
+            std::min<std::uint64_t>(std::numeric_limits<std::uint16_t>::max(), dt)));
     }
 
     const auto begin = network_.edge_begin(neuron);

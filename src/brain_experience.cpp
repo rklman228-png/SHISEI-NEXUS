@@ -2,14 +2,59 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace shisei {
 
 void Brain::replay_episode(const Episode& episode, float amplitude) {
-    if (episode.engram.empty()) return;
-    for (const auto neuron : episode.engram) {
-        if (neuron < cfg_.neurons) stimulate(neuron, amplitude);
+    if (episode.engram.empty() && episode.trace.empty()) return;
+
+    // Legacy episodes did not preserve within-scene time. Keep their old weak
+    // completion behavior rather than inventing an order that was never stored.
+    if (episode.trace.empty()) {
+        for (const auto neuron : episode.engram) {
+            if (neuron < cfg_.neurons) stimulate(neuron, amplitude);
+        }
+        ++stats_.memory_replays;
+        return;
     }
+
+    // A remembered scene is a trajectory, not a bag of simultaneously active
+    // cells. Reconstruct its own first-spike order, compressing long scenes to
+    // at most 96 subjective ms so recollection remains faster than living the
+    // event while preserving relative timing.
+    const auto max_offset = static_cast<std::uint32_t>(episode.trace.back().offset_ms);
+    const auto playback_span = std::max<std::uint32_t>(
+        1U, std::min<std::uint32_t>(96U, max_offset == 0 ? 1U : max_offset));
+    const float branch_amplitude = std::max(1.30F, amplitude * 0.50F);
+    const auto branch_count = std::min<std::uint16_t>(4U, cfg_.dendrites_per_neuron);
+
+    std::size_t cursor = 0;
+    for (std::uint32_t playback_ms = 0; playback_ms <= playback_span; ++playback_ms) {
+        while (cursor < episode.trace.size()) {
+            const auto& point = episode.trace[cursor];
+            const auto mapped = max_offset > playback_span
+                ? static_cast<std::uint32_t>(
+                    (static_cast<std::uint64_t>(point.offset_ms) * playback_span) /
+                    std::max<std::uint32_t>(1U, max_offset))
+                : static_cast<std::uint32_t>(point.offset_ms);
+            if (mapped > playback_ms) break;
+
+            if (point.neuron < cfg_.neurons) {
+                const auto base = static_cast<std::size_t>(point.neuron) * cfg_.dendrites_per_neuron;
+                for (std::uint16_t k = 0; k < branch_count; ++k) {
+                    const auto branch = static_cast<std::uint16_t>(
+                        (point.neuron + static_cast<std::uint32_t>(k) * 7U) %
+                        cfg_.dendrites_per_neuron);
+                    dendrite_v_[base + branch] += branch_amplitude;
+                }
+                activate(point.neuron);
+            }
+            ++cursor;
+        }
+        tick();
+    }
+
     ++stats_.memory_replays;
 }
 
@@ -19,7 +64,8 @@ void Brain::remember_experience(const std::vector<std::uint32_t>& cue) {
                        0.15F * std::min(1.0F,
                            static_cast<float>(experience_spikes_.size()) / 256.0F),
                    0.0F, 1.0F);
-    memory_.record(clock_.now_ms(), cue, experience_spikes_, salience);
+    memory_.record(clock_.now_ms(), experience_started_ms_, cue, experience_spikes_,
+                   experience_offsets_ms_, salience);
     stats_.episodic_memories = static_cast<std::uint32_t>(memory_.size());
 }
 
@@ -127,13 +173,6 @@ void Brain::sleep(std::uint32_t subjective_ms) {
 
     sleeping_ = false;
     motor_votes_.fill(0);
-
-    // Waking is a state transition, not an externally imposed period of motor
-    // paralysis. The old +24 ms blanket mute discarded perfectly coherent
-    // learned actions if sensory input arrived immediately after a checkpoint
-    // that ended in sleep. Sleep already clears motor votes and changes the
-    // neural state through ordinary adaptation/replay, so no hard blackout is
-    // needed here.
     motor_suppress_until_ms_ = clock_.now_ms();
     next_association_ms_ = clock_.now_ms() + cfg_.association_period_ms;
 }
