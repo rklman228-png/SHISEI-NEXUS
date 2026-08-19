@@ -41,15 +41,22 @@ public:
     void teach_response(std::string_view prompt,
                         std::string_view response,
                         std::uint32_t repetitions = 1);
-    // Developmental scaffold: a cue becomes associated with a reusable
-    // premotor chunk. The emitted text is never stored in the chunk index.
+
+    // Developmental imitation scaffold. It teaches a reusable sensorimotor
+    // circuit, but does not store the emitted text in a lookup table.
     void teach_chunk(std::string_view cue,
                      std::string_view utterance,
                      std::uint32_t repetitions = 1);
-    // Compose already learned chunks from whitespace-separated sensory cues.
-    // This is an early scaffold; segmentation itself will later be learned.
-    [[nodiscard]] std::string compose_segmented_text(std::string_view cues,
-                                                      std::uint32_t frame_ms = 2);
+
+    // Feed one uninterrupted sensory stream. There are deliberately no word
+    // delimiters, token boundaries, grammar rules, or explicit left-to-right
+    // chunk scheduler here. Recognized procedural assemblies are linked only by
+    // short-lived temporal bindings caused by their order of activation.
+    [[nodiscard]] std::string compose_from_sensory_stream(
+        std::string_view sensory_stream,
+        std::uint32_t frame_ms = 2,
+        std::uint32_t max_think_ms = 6'000);
+
     [[nodiscard]] std::string take_text_output();
 
     void sleep(std::uint32_t subjective_ms);
@@ -70,8 +77,9 @@ private:
         std::uint32_t time_ms_lo = 0;
     };
 
-    // Hippocampal/procedural index. It stores only neural cue and circuit
-    // endpoints; the learned motor sequence itself lives in synapses.
+    // Hippocampal/procedural index. It stores a sparse sensory trace plus
+    // neural circuit endpoints. The learned motor sequence itself lives in the
+    // synaptic graph.
     struct ProceduralChunk {
         std::vector<std::uint32_t> cue;
         std::vector<std::uint32_t> entry;
@@ -80,12 +88,16 @@ private:
         std::uint32_t rehearsals = 0;
     };
 
-    // Short-lived neural binding used to join reusable chunks for one plan.
-    // It is working state, not a learned phrase or string table.
+    // Short-term synaptic bridge for one current plan. It contains no bytes,
+    // words, token IDs, or grammatical roles. Tail spikes accumulate until the
+    // bridge releases the target assembly after a conduction-like delay.
     struct CompositionBinding {
         std::vector<std::uint32_t> source;
         std::vector<std::uint32_t> target;
-        std::uint64_t trigger_at_ms = 0;
+        std::uint32_t votes = 0;
+        std::uint32_t threshold = 1;
+        std::uint64_t release_at_ms = 0;
+        std::uint64_t expires_at_ms = 0;
         bool delivered = false;
     };
 
@@ -115,13 +127,16 @@ private:
         std::uint32_t count, std::vector<std::uint8_t>& reserved);
     [[nodiscard]] std::vector<std::vector<std::uint32_t>> train_response_circuit(
         std::string_view prompt, std::string_view response, std::uint32_t repetitions);
+
     [[nodiscard]] std::vector<std::uint32_t> sensory_signature(std::string_view utf8) const;
     [[nodiscard]] float procedural_overlap(const std::vector<std::uint32_t>& a,
                                            const std::vector<std::uint32_t>& b) const noexcept;
-    [[nodiscard]] std::size_t find_procedural_chunk(const std::vector<std::uint32_t>& cue) const noexcept;
-    void observe_composition_spike(std::uint32_t neuron);
+    [[nodiscard]] std::size_t find_procedural_chunk(
+        const std::vector<std::uint32_t>& cue) const noexcept;
+    void observe_composition_byte(unsigned char byte);
     void process_composition_bindings();
     void ignite_sequence_assembly(const std::vector<std::uint32_t>& neurons);
+    void reset_composition_working_state();
 
     BrainConfig cfg_;
     Network network_;
@@ -151,7 +166,16 @@ private:
     std::vector<std::uint8_t> teacher_clamped_neurons_;
     std::vector<std::uint8_t> sequence_context_neurons_;
     std::vector<ProceduralChunk> procedural_chunks_;
+
+    // Transient composition state exists only while one attended sensory stream
+    // is being processed. It is not a lexicon or grammar table.
     std::vector<CompositionBinding> composition_bindings_;
+    std::string composition_recent_bytes_;
+    std::vector<std::uint64_t> composition_last_match_end_;
+    std::vector<std::uint32_t> composition_root_entry_;
+    std::vector<std::uint32_t> composition_previous_tail_;
+    std::uint64_t composition_stream_position_ = 0;
+
     std::uint32_t experience_epoch_ = 1;
     bool recording_experience_ = false;
     bool sleeping_ = false;

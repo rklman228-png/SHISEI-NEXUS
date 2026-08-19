@@ -25,18 +25,22 @@ int main() {
     brain.teach_chunk("circle", "круг", 12);
     brain.teach_chunk("square", "квадрат", 12);
 
-    // These complete phrases were never teacher-forced.
-    assert(brain.compose_segmented_text("blue circle") == "синий круг");
-    assert(brain.compose_segmented_text("red square") == "красный квадрат");
+    // No spaces or token boundaries are supplied. These complete streams were
+    // never teacher-forced as complete utterances.
+    assert(brain.compose_from_sensory_stream("bluecircle") == "синий круг");
+    assert(brain.compose_from_sensory_stream("redsquare") == "красный квадрат");
+
+    // Punctuation is ordinary sensory noise, not a parser delimiter.
+    assert(brain.compose_from_sensory_stream("blue...square") == "синий квадрат");
 
     const auto path = std::filesystem::temp_directory_path() / "shisei-composition-v4.chk";
     brain.save_checkpoint(path);
 
     shisei::Brain restored(composition_cfg());
     restored.load_checkpoint(path);
-    assert(restored.compose_segmented_text("blue square") == "синий квадрат");
-    assert(restored.compose_segmented_text("red circle") == "красный круг");
+    assert(restored.compose_from_sensory_stream("redcircle") == "красный круг");
+    assert(restored.compose_from_sensory_stream("blue---circle") == "синий круг");
     std::filesystem::remove(path);
 
-    std::cout << "ok: unseen lexical composition + checkpoint\n";
+    std::cout << "ok: boundary-free temporal composition + checkpoint\n";
 }
