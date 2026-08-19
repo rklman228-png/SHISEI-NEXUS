@@ -1,0 +1,6 @@
+# h and i both appeared in Shisei's own free vocal exploration. Introduce one neutral social utterance during caregiver presence. This first contact only observes imitation; no request to repeat, target response, correctness label or reward is supplied.
+SAY	hi
+WAIT	240
+WAIT	480
+WAIT	960
+SLEEP	1200
