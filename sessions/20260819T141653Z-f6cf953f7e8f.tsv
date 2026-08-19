@@ -1,0 +1,8 @@
+# One-turn latency probe after Shisei emitted I in the previous canonical response window. No target response or reward is supplied.
+SAY	I
+WAIT	200
+WAIT	400
+WAIT	800
+WAIT	1600
+WAIT	3200
+SLEEP	5000
