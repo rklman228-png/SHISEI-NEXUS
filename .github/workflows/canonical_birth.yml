@@ -69,7 +69,7 @@ jobs:
           # Shisei canonical life
 
           This branch stores Shisei's persistent life state, not source code.
-          Do not merge it into `main` and do not rewrite its history casually.
+          Do not merge it into main and do not rewrite its history casually.
 
           - canonical name: Shisei / Шисэй
           - checkpoint format: v8 delta over deterministic birth graph
