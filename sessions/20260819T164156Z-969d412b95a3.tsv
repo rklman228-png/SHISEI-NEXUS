@@ -1,0 +1,6 @@
+# First single caregiver utterance built from two motor primitives that Shisei already echoes independently. v1.3 unfolds them 60 subjective ms apart inside one sensory episode. No request to repeat, target motor response, correctness label or reward is supplied.
+SAY	ma
+WAIT	200
+WAIT	400
+WAIT	800
+SLEEP	1200
