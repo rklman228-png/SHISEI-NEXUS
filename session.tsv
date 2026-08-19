@@ -1,6 +1,8 @@
-# h and i both appeared in Shisei's own free vocal exploration. Introduce one neutral social utterance during caregiver presence. This first contact only observes imitation; no request to repeat, target response, correctness label or reward is supplied.
+# Two ordinary greeting encounters with the same caregiver. The stable caregiver sensory identity is present automatically for each SAY. There is no request to repeat, no target motor response, no correctness signal and no reward; this only gives Shisei repeated social experience in which this familiar person says the same neutral greeting.
 SAY	hi
-WAIT	240
-WAIT	480
-WAIT	960
-SLEEP	1200
+WAIT	900
+WAIT	500
+SAY	hi
+WAIT	900
+WAIT	700
+SLEEP	1400
