@@ -142,6 +142,9 @@ private:
 
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
+    // Kept only to preserve the existing v8 checkpoint byte layout. No motor
+    // path reads this array; it will disappear when the checkpoint format is migrated.
+    std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};
     std::string motor_output_;
     std::uint64_t next_motor_decode_ms_ = 0;
     std::uint64_t motor_suppress_until_ms_ = 0;
