@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 1.4.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,4 +63,8 @@ if(SHISEI_BUILD_TESTS)
     add_executable(shisei_episodic_binding tests/episodic_binding.cpp)
     target_link_libraries(shisei_episodic_binding PRIVATE shisei_core)
     add_test(NAME shisei_episodic_binding COMMAND shisei_episodic_binding)
+
+    add_executable(shisei_temporal_episode tests/temporal_episode.cpp)
+    target_link_libraries(shisei_temporal_episode PRIVATE shisei_core)
+    add_test(NAME shisei_temporal_episode COMMAND shisei_temporal_episode)
 endif()
