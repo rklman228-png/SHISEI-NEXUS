@@ -1,0 +1,11 @@
+# Canonical v1.5 social selectivity probe. The familiar caregiver appears without speech, then an unrelated neutral sensory pattern, then the same caregiver appears again. No hi is spoken anywhere in this session; no target response, correctness signal or reward is supplied.
+PRESENCE
+WAIT	300
+WAIT	600
+SENSE	0xC01D5EED
+WAIT	300
+WAIT	600
+PRESENCE
+WAIT	300
+WAIT	600
+SLEEP	1200
