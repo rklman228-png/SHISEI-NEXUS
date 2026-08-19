@@ -1,0 +1,8 @@
+# After Shisei echoed two distinct self-produced elements correctly when separated in subjective time, introduce a simple human vocal pair as two ordinary caregiver sounds. Do not request repetition, inject a target response, label correctness or reward any output.
+SAY	m
+WAIT	100
+SAY	a
+WAIT	200
+WAIT	400
+WAIT	800
+SLEEP	1200
