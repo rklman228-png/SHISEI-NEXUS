@@ -1,8 +1,8 @@
 name: Shisei Live Caregiver
 
 on:
-  push:
-    branches: [caregiver-live]
+  pull_request:
+    branches: [main]
     paths:
       - session.tsv
 
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   interact:
+    if: github.head_ref == 'caregiver-live'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -84,7 +85,7 @@ jobs:
           - checkpoint bytes: ${CHECKPOINT_BYTES}
           - checkpoint SHA-256: ${checkpoint_sha}
           - neural stats: ${stats}
-          - interaction was chosen externally by the caregiver; the brain received only the listed sensory events, speech and subjective time
+          - interaction was chosen externally by the caregiver after observing prior behavior; the brain received only the listed sensory events, speech and subjective time
           EOF
 
           git config user.name "Shisei Life Keeper"
