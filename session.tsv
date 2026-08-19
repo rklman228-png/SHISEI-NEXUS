@@ -1,11 +1,6 @@
-# Repeat the same social-initiation control after two v1.4 greeting scenes. The familiar caregiver appears without speaking, an unrelated neutral world pattern follows, then the same caregiver appears again. No speech target, requested response, correctness signal or reward is supplied.
-PRESENCE
-WAIT	300
-WAIT	600
-SENSE	0xC01D5EED
-WAIT	300
-WAIT	600
-PRESENCE
-WAIT	300
-WAIT	600
+# First canonical v1.5 experience. Two ordinary greeting encounters form new temporally ordered episodic scenes; they are separated beyond the scene span and followed by sleep. Old v8 memories are preserved without invented timing. No requested response, correctness signal or reward is supplied.
+SAY	hi
+WAIT	1200
+SAY	hi
+WAIT	1200
 SLEEP	1200
