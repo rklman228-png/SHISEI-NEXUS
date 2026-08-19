@@ -78,11 +78,13 @@ private:
     void observe_motor_spike(std::uint32_t neuron);
     void decode_motor_window();
     void force_motor_byte(unsigned char byte, std::uint64_t phase);
-    void bind_ensembles(const std::vector<std::uint32_t>& presynaptic,
-                        std::uint32_t post_begin,
-                        std::uint32_t post_end,
-                        float target_weight,
-                        std::uint32_t edges_per_source);
+    void bind_ensembles_sparse(const std::vector<std::uint32_t>& presynaptic,
+                               const std::vector<std::uint32_t>& postsynaptic,
+                               float target_weight,
+                               std::uint32_t edges_per_source,
+                               std::uint8_t preferred_delay_ms);
+    [[nodiscard]] std::vector<std::uint32_t> recruit_sequence_context(
+        std::uint32_t count, std::vector<std::uint8_t>& reserved);
 
     BrainConfig cfg_;
     Network network_;
@@ -109,6 +111,8 @@ private:
 
     std::vector<std::uint32_t> experience_spikes_;
     std::vector<std::uint32_t> experience_stamp_;
+    std::vector<std::uint8_t> teacher_clamped_neurons_;
+    std::vector<std::uint8_t> sequence_context_neurons_;
     std::uint32_t experience_epoch_ = 1;
     bool recording_experience_ = false;
     bool sleeping_ = false;
@@ -116,6 +120,9 @@ private:
     // Motor text cortex: byte channels are an output organ, not a vocabulary.
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<bool, 256> motor_armed_{};
+    std::array<std::uint64_t, 256> motor_last_channel_emit_ms^ý};
+    std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
+    std::array<std::uint64_t, 256> motor_channel_command_until_ms^ý};
     std::string motor_output_;
     bool motor_teacher_forcing_ = false;
     std::uint64_t next_motor_decode_ms_ = 0;

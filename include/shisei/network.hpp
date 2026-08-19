@@ -43,9 +43,11 @@ public:
 
         XorShift64 rng(cfg.seed);
         std::uint64_t edge = 0;
+        const auto motor_begin = cfg.neurons - std::min(cfg.motor_neurons, cfg.neurons);
         for (std::uint32_t src = 0; src < cfg.neurons; ++src) {
             offsets_[src] = edge;
-            const bool src_inhibitory = (rng.next() % 100) < 20;
+            // Motor output populations model excitatory projection neurons.
+            const bool src_inhibitory = src < motor_begin && (rng.next() % 100) < 20;
             for (std::uint32_t j = 0; j < cfg.fanout; ++j, ++edge) {
                 auto& s = edges_[static_cast<std::size_t>(edge)];
                 s.target = sample_target(src, rng);

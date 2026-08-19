@@ -25,12 +25,17 @@ void Brain::initialize() {
     recent_inputs_.assign(static_cast<std::size_t>(cfg_.neurons) * kRecentSlots, {});
     recent_head_.assign(cfg_.neurons, 0);
     experience_stamp_.assign(cfg_.neurons, 0);
+    teacher_clamped_neurons_.assign(cfg_.neurons, 0);
+    sequence_context_neurons_.assign(cfg_.neurons, 0);
     active_.clear();
     experience_spikes_.clear();
     queue_.clear();
     memory_.clear();
     motor_votes_.fill(0);
     motor_armed_.fill(true);
+    motor_last_channel_emit_ms_.fill(0);
+    motor_channel_suppress_until_ms_.fill(0);
+    motor_channel_command_until_ms_.fill(0);
     motor_output_.clear();
     motor_teacher_forcing_ = false;
     next_motor_decode_ms_ = 0;
@@ -82,6 +87,24 @@ void Brain::apply_due_events() {
     stats_.total_synaptic_events += events.size();
     for (const auto& ev : events) {
         if (ev.target >= cfg_.neurons) continue;
+
+        // A text motor action requires fresh strong premotor drive. Random
+        // recurrent residue inside the actuator is not itself a command.
+        const auto mbegin = motor_begin();
+        if (ev.target >= mbegin && ev.amplitude >= 0.50F && cfg_.fanout != 0) {
+            const auto source = static_cast<std::uint32_t>(ev.edge_index / cfg_.fanout);
+            if (source < mbegin) {
+                const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
+                const auto relative = ev.target - mbegin;
+                const auto byte = count < 256U
+                    ? (relative & 0xFFU)
+                    : std::min<std::uint32_t>(255U, (relative * 256U) / count);
+                if (clock_.now_ms() >= motor_channel_suppress_until_ms_[byte]) {
+                    motor_channel_command_until_ms_[byte] = clock_.now_ms() + 18U;
+                }
+            }
+        }
+
         const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);
         dendrite_v_[static_cast<std::size_t>(ev.target) * cfg_.dendrites_per_neuron + branch] += ev.amplitude;
         record_recent_input(ev.target, ev.edge_index);
@@ -112,12 +135,26 @@ void Brain::emit_spike(std::uint32_t neuron) {
     observe_motor_spike(neuron);
     last_spike_ms_[neuron] = static_cast<std::uint32_t>(clock_.now_ms());
 
-    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + 0.18F);
-    adaptation_[neuron] += 1.4F;
+    // Slow calcium trace is also a short-lived excitability trace. It is not a
+    // symbolic "thought"; it only makes a recently active ensemble easier to reactivate.
+    const bool sequence_context =
+        neuron < sequence_context_neurons_.size() && sequence_context_neurons_[neuron] != 0;
+    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + (sequence_context ? 0.045F : 0.18F));
+    adaptation_[neuron] += sequence_context ? 3.8F : 1.4F;
 
     if (recording_experience_ && experience_stamp_[neuron] != experience_epoch_) {
         experience_stamp_[neuron] = experience_epoch_;
         experience_spikes_.push_back(neuron);
+    }
+
+    // During guided imitation the motor cortex is clamped: the forced motor
+    // act is experienced and plasticity can update incoming synapses, but its
+    // outgoing sequence is not allowed to auto-run underneath the teacher.
+    // Autonomous propagation is restored immediately outside teacher forcing.
+    if (motor_teacher_forcing_ &&
+        (neuron >= motor_begin() ||
+         (neuron < teacher_clamped_neurons_.size() && teacher_clamped_neurons_[neuron] != 0))) {
+        return;
     }
 
     const auto begin = network_.edge_begin(neuron);
@@ -161,6 +198,8 @@ void Brain::update_active_neurons() {
 
     for (const auto neuron : current) {
         const auto base = static_cast<std::size_t>(neuron) * cfg_.dendrites_per_neuron;
+        const bool sequence_context =
+            neuron < sequence_context_neurons_.size() && sequence_context_neurons_[neuron] != 0;
         float dendritic_drive = 0.0F;
         bool branch_spike = false;
 
@@ -177,9 +216,12 @@ void Brain::update_active_neurons() {
         }
 
         adaptation_[neuron] *= sleeping_ ? 0.975F : 0.985F;
-        calcium_[neuron] *= sleeping_ ? 0.992F : 0.9988F;
+        calcium_[neuron] *= sleeping_ ? 0.992F : (sequence_context ? 0.985F : 0.9988F);
 
-        if (!sleeping_ && !population_busy && calcium_[neuron] > 0.06F &&
+        // Sparse reverberation: recently active cells get a tiny phase-shifted
+        // dendritic nudge. When too much of the network is active, homeostatic
+        // gating suppresses it to avoid a global seizure-like attractor.
+        if (!sleeping_ && !sequence_context && !population_busy && calcium_[neuron] > 0.06F &&
             ((clock_.now_ms() + neuron) % 11U) == 0U) {
             const auto branch = static_cast<std::uint16_t>(
                 (neuron + static_cast<std::uint32_t>(clock_.now_ms() / 11U)) %
@@ -188,18 +230,31 @@ void Brain::update_active_neurons() {
         }
 
         const float leak = (-65.0F - soma_v_[neuron]) * (sleeping_ ? 0.060F : 0.045F);
-        const float working_bias = sleeping_ ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
+        const float working_bias = (sleeping_ || sequence_context)
+            ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
         soma_v_[neuron] += leak + dendritic_drive + (branch_spike ? 2.0F : 0.0F) +
                            working_bias - adaptation_[neuron] * 0.035F;
 
         const float dynamic_threshold = -50.0F + calcium_[neuron] * 0.8F;
-        if (soma_v_[neuron] >= dynamic_threshold) {
+        bool sequence_refractory = false;
+        if (sequence_context && last_spike_ms_[neuron] != std::numeric_limits<std::uint32_t>::max()) {
+            const auto age = static_cast<std::uint32_t>(clock_.now_ms()) - last_spike_ms_[neuron];
+            sequence_refractory = age < 80U;
+        }
+        if (sequence_refractory) {
+            // Do not let one premotor command fire twice from the same packet.
+            // Residual dendritic energy is actively discharged during refractory.
+            soma_v_[neuron] = std::min(soma_v_[neuron], -68.0F);
+            for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron; ++b) {
+                dendrite_v_[base + b] *= 0.45F;
+            }
+        } else if (soma_v_[neuron] >= dynamic_threshold) {
             soma_v_[neuron] = -68.0F;
             emit_spike(neuron);
         }
 
         bool still_active = std::abs(soma_v_[neuron] + 65.0F) > 0.05F ||
-                            (!sleeping_ && calcium_[neuron] > 0.015F);
+                            (!sleeping_ && !sequence_context && calcium_[neuron] > 0.015F);
         for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron && !still_active; ++b) {
             still_active = std::abs(dendrite_v_[base + b]) > 0.01F;
         }

@@ -9,40 +9,147 @@
 
 namespace shisei {
 namespace {
-constexpr std::array<char,8> kMagic{'S','H','I','S','E','I','0','2'};
-constexpr std::uint32_t kCheckpointVersion=2;
+constexpr std::array<char,8> kMagic{'S','H','I','S','E','I','0','3'};
+constexpr std::uint32_t kVersion = 3;
 
-template<class T> void write_pod(std::ostream& out,const T& value){static_assert(std::is_trivially_copyable_v<T>);out.write(reinterpret_cast<const char*>(&value),sizeof(T));if(!out)throw std::runtime_error("checkpoint write failed");}
-template<class T> T read_pod(std::istream& in){static_assert(std::is_trivially_copyable_v<T>);T value{};in.read(reinterpret_cast<char*>(&value),sizeof(T));if(!in)throw std::runtime_error("checkpoint read failed");return value;}
-template<class T> void write_vector_raw(std::ostream& out,const std::vector<T>& values){static_assert(std::is_trivially_copyable_v<T>);write_pod(out,static_cast<std::uint64_t>(values.size()));if(!values.empty()){out.write(reinterpret_cast<const char*>(values.data()),static_cast<std::streamsize>(values.size()*sizeof(T)));if(!out)throw std::runtime_error("checkpoint vector write failed");}}
-template<class T> std::vector<T> read_vector_raw(std::istream& in,std::uint64_t maximum,std::uint64_t exact=std::numeric_limits<std::uint64_t>::max()){static_assert(std::is_trivially_copyable_v<T>);const auto count=read_pod<std::uint64_t>(in);if(count>maximum||(exact!=std::numeric_limits<std::uint64_t>::max()&&count!=exact))throw std::runtime_error("checkpoint vector size is invalid");if(count>static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))throw std::runtime_error("checkpoint vector does not fit address space");std::vector<T> out(static_cast<std::size_t>(count));if(!out.empty()){in.read(reinterpret_cast<char*>(out.data()),static_cast<std::streamsize>(out.size()*sizeof(T)));if(!in)throw std::runtime_error("checkpoint vector read failed");}return out;}
-
-void write_config(std::ostream& out,const BrainConfig& c){write_pod(out,c.neurons);write_pod(out,c.fanout);write_pod(out,c.dendrites_per_neuron);write_pod(out,c.sensory_neurons);write_pod(out,c.motor_neurons);write_pod(out,c.max_delay_ms);write_pod(out,c.seed);write_pod(out,c.local_connectivity_percent);write_pod(out,c.local_radius_neurons);write_pod(out,c.memory_max_episodes);write_pod(out,c.memory_engram_neurons);write_pod(out,c.sleep_replay_batch);write_pod(out,c.structural_maintenance_samples);write_pod(out,c.structural_regrowth_attempts);}
-BrainConfig read_config(std::istream& in){BrainConfig c;c.neurons=read_pod<std::uint32_t>(in);c.fanout=read_pod<std::uint32_t>(in);c.dendrites_per_neuron=read_pod<std::uint16_t>(in);c.sensory_neurons=read_pod<std::uint32_t>(in);c.motor_neurons=read_pod<std::uint32_t>(in);c.max_delay_ms=read_pod<std::uint8_t>(in);c.seed=read_pod<std::uint64_t>(in);c.local_connectivity_percent=read_pod<std::uint8_t>(in);c.local_radius_neurons=read_pod<std::uint32_t>(in);c.memory_max_episodes=read_pod<std::uint32_t>(in);c.memory_engram_neurons=read_pod<std::uint16_t>(in);c.sleep_replay_batch=read_pod<std::uint16_t>(in);c.structural_maintenance_samples=read_pod<std::uint32_t>(in);c.structural_regrowth_attempts=read_pod<std::uint32_t>(in);if(c.neurons==0||c.fanout==0||c.dendrites_per_neuron==0||c.dendrites_per_neuron>32||c.max_delay_ms==0||c.local_connectivity_percent>100||c.sensory_neurons>c.neurons||c.motor_neurons>c.neurons||c.synapse_count()>static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))throw std::runtime_error("checkpoint BrainConfig is invalid");return c;}
-void write_stats(std::ostream& out,const BrainStats& s){write_pod(out,s.subjective_ms);write_pod(out,s.total_spikes);write_pod(out,s.total_synaptic_events);write_pod(out,s.memory_replays);write_pod(out,s.pruned_synapses);write_pod(out,s.regrown_synapses);write_pod(out,s.active_neurons);write_pod(out,s.episodic_memories);}
-BrainStats read_stats(std::istream& in){BrainStats s;s.subjective_ms=read_pod<std::uint64_t>(in);s.total_spikes=read_pod<std::uint64_t>(in);s.total_synaptic_events=read_pod<std::uint64_t>(in);s.memory_replays=read_pod<std::uint64_t>(in);s.pruned_synapses=read_pod<std::uint64_t>(in);s.regrown_synapses=read_pod<std::uint64_t>(in);s.active_neurons=read_pod<std::uint32_t>(in);s.episodic_memories=read_pod<std::uint32_t>(in);return s;}
+template<class T> void wp(std::ostream& o,const T& v){
+    static_assert(std::is_trivially_copyable_v<T>);
+    o.write(reinterpret_cast<const char*>(&v),sizeof(T));
+    if(!o) throw std::runtime_error("checkpoint write failed");
+}
+template<class T> T rp(std::istream& i){
+    static_assert(std::is_trivially_copyable_v<T>);
+    T v{}; i.read(reinterpret_cast<char*>(&v),sizeof(T));
+    if(!i) throw std::runtime_error("checkpoint read failed");
+    return v;
+}
+template<class T> void wv(std::ostream& o,const std::vector<T>& v){
+    static_assert(std::is_trivially_copyable_v<T>);
+    wp(o,static_cast<std::uint64_t>(v.size()));
+    if(!v.empty()){
+        o.write(reinterpret_cast<const char*>(v.data()),static_cast<std::streamsize>(v.size()*sizeof(T)));
+        if(!o) throw std::runtime_error("checkpoint vector write failed");
+    }
+}
+template<class T> std::vector<T> rv(std::istream& i,std::uint64_t max,
+                                     std::uint64_t exact=std::numeric_limits<std::uint64_t>::max()){
+    static_assert(std::is_trivially_copyable_v<T>);
+    const auto n=rp<std::uint64_t>(i);
+    if(n>max || (exact!=std::numeric_limits<std::uint64_t>::max() && n!=exact))
+        throw std::runtime_error("checkpoint vector size invalid");
+    if(n>static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        throw std::runtime_error("checkpoint vector too large");
+    std::vector<T> v(static_cast<std::size_t>(n));
+    if(!v.empty()){
+        i.read(reinterpret_cast<char*>(v.data()),static_cast<std::streamsize>(v.size()*sizeof(T)));
+        if(!i) throw std::runtime_error("checkpoint vector read failed");
+    }
+    return v;
+}
+void ws(std::ostream& o,const std::string& s){
+    wp(o,static_cast<std::uint64_t>(s.size()));
+    if(!s.empty()){ o.write(s.data(),static_cast<std::streamsize>(s.size())); if(!o) throw std::runtime_error("checkpoint string write failed"); }
+}
+std::string rs(std::istream& i,std::uint64_t max){
+    const auto n=rp<std::uint64_t>(i); if(n>max) throw std::runtime_error("checkpoint string too large");
+    std::string s(static_cast<std::size_t>(n),'\0');
+    if(!s.empty()){ i.read(s.data(),static_cast<std::streamsize>(s.size())); if(!i) throw std::runtime_error("checkpoint string read failed"); }
+    return s;
+}
+void wc(std::ostream&o,const BrainConfig&c){
+    wp(o,c.neurons);wp(o,c.fanout);wp(o,c.dendrites_per_neuron);wp(o,c.sensory_neurons);wp(o,c.motor_neurons);
+    wp(o,c.max_delay_ms);wp(o,c.seed);wp(o,c.local_connectivity_percent);wp(o,c.local_radius_neurons);
+    wp(o,c.memory_max_episodes);wp(o,c.memory_engram_neurons);wp(o,c.sleep_replay_batch);
+    wp(o,c.structural_maintenance_samples);wp(o,c.structural_regrowth_attempts);
+}
+BrainConfig rc(std::istream&i){
+    BrainConfig c; c.neurons=rp<std::uint32_t>(i);c.fanout=rp<std::uint32_t>(i);c.dendrites_per_neuron=rp<std::uint16_t>(i);
+    c.sensory_neurons=rp<std::uint32_t>(i);c.motor_neurons=rp<std::uint32_t>(i);c.max_delay_ms=rp<std::uint8_t>(i);
+    c.seed=rp<std::uint64_t>(i);c.local_connectivity_percent=rp<std::uint8_t>(i);c.local_radius_neurons=rp<std::uint32_t>(i);
+    c.memory_max_episodes=rp<std::uint32_t>(i);c.memory_engram_neurons=rp<std::uint16_t>(i);c.sleep_replay_batch=rp<std::uint16_t>(i);
+    c.structural_maintenance_samples=rp<std::uint32_t>(i);c.structural_regrowth_attempts=rp<std::uint32_t>(i);
+    if(c.neurons==0||c.fanout==0||c.dendrites_per_neuron==0||c.dendrites_per_neuron>32||c.max_delay_ms==0||
+       c.local_connectivity_percent>100||c.sensory_neurons>c.neurons||c.motor_neurons>c.neurons)
+        throw std::runtime_error("checkpoint config invalid");
+    return c;
+}
+void wstats(std::ostream&o,const BrainStats&s){
+    wp(o,s.subjective_ms);wp(o,s.total_spikes);wp(o,s.total_synaptic_events);wp(o,s.memory_replays);
+    wp(o,s.pruned_synapses);wp(o,s.regrown_synapses);wp(o,s.active_neurons);wp(o,s.episodic_memories);
+}
+BrainStats rstats(std::istream&i){
+    BrainStats s; s.subjective_ms=rp<std::uint64_t>(i);s.total_spikes=rp<std::uint64_t>(i);
+    s.total_synaptic_events=rp<std::uint64_t>(i);s.memory_replays=rp<std::uint64_t>(i);
+    s.pruned_synapses=rp<std::uint64_t>(i);s.regrown_synapses=rp<std::uint64_t>(i);
+    s.active_neurons=rp<std::uint32_t>(i);s.episodic_memories=rp<std::uint32_t>(i);return s;
+}
 }
 
-void Brain::save_checkpoint(const std::filesystem::path& path)const{
- const auto tmp=path.string()+".tmp";std::ofstream out(tmp,std::ios::binary|std::ios::trunc);if(!out)throw std::runtime_error("cannot open checkpoint temp file for writing");
- out.write(kMagic.data(),static_cast<std::streamsize>(kMagic.size()));write_pod(out,kCheckpointVersion);write_config(out,cfg_);write_pod(out,clock_.now_ms());write_pod(out,clock_.training_speed());write_stats(out,stats_);write_pod(out,stamp_);write_pod(out,experience_epoch_);write_pod(out,recording_experience_);write_pod(out,sleeping_);write_pod(out,modulator_);write_pod(out,maintenance_rng_.state());
- write_vector_raw(out,network_.offsets());write_vector_raw(out,network_.edges());write_vector_raw(out,soma_v_);write_vector_raw(out,adaptation_);write_vector_raw(out,calcium_);write_vector_raw(out,dendrite_v_);write_vector_raw(out,last_spike_ms_);write_vector_raw(out,active_);write_vector_raw(out,active_stamp_);write_vector_raw(out,recent_head_);write_vector_raw(out,experience_spikes_);write_vector_raw(out,experience_stamp_);
- write_pod(out,static_cast<std::uint64_t>(recent_inputs_.size()));for(const auto&r:recent_inputs_){write_pod(out,r.edge_index);write_pod(out,r.time_ms_lo);}
- const auto&slots=queue_.slots();write_pod(out,static_cast<std::uint64_t>(slots.size()));for(const auto&slot:slots){write_pod(out,static_cast<std::uint64_t>(slot.size()));for(const auto&ev:slot){write_pod(out,ev.target);write_pod(out,ev.edge_index);write_pod(out,ev.amplitude);write_pod(out,ev.compartment);}}
- const auto&heat=tiers_.states();write_pod(out,static_cast<std::uint64_t>(heat.size()));for(const auto&h:heat){write_pod(out,h.id);write_pod(out,h.score);write_pod(out,static_cast<std::uint8_t>(h.tier));}
- const auto&episodes=memory_.episodes();write_pod(out,static_cast<std::uint64_t>(episodes.size()));for(const auto&e:episodes){write_pod(out,e.born_ms);write_pod(out,e.last_recalled_ms);write_pod(out,e.strength);write_pod(out,e.salience);write_pod(out,e.recalls);write_vector_raw(out,e.cue);write_vector_raw(out,e.engram);}
- out.flush();if(!out)throw std::runtime_error("checkpoint flush failed");out.close();std::error_code ec;std::filesystem::remove(path,ec);ec.clear();std::filesystem::rename(tmp,path,ec);if(ec){std::filesystem::remove(tmp);throw std::runtime_error("checkpoint atomic rename failed: "+ec.message());}
+void Brain::save_checkpoint(const std::filesystem::path& path) const {
+    const auto tmp=path.string()+".tmp";
+    std::ofstream o(tmp,std::ios::binary|std::ios::trunc); if(!o) throw std::runtime_error("cannot open checkpoint temp");
+    o.write(kMagic.data(),static_cast<std::streamsize>(kMagic.size())); wp(o,kVersion); wc(o,cfg_);
+    wp(o,clock_.now_ms());wp(o,clock_.training_speed());wstats(o,stats_);wp(o,stamp_);wp(o,experience_epoch_);
+    wp(o,recording_experience_);wp(o,sleeping_);wp(o,modulator_);wp(o,maintenance_rng_.state());
+
+    wv(o,network_.offsets());wv(o,network_.edges());wv(o,soma_v_);wv(o,adaptation_);wv(o,calcium_);wv(o,dendrite_v_);
+    wv(o,last_spike_ms_);wv(o,active_);wv(o,active_stamp_);wv(o,recent_head_);wv(o,experience_spikes_);wv(o,experience_stamp_);
+    wv(o,sequence_context_neurons_);
+
+    wp(o,motor_votes_);wp(o,motor_armed_);wp(o,motor_last_channel_emit_ms_);wp(o,motor_channel_suppress_until_ms_);
+    wp(o,motor_channel_command_until_ms_);ws(o,motor_output_);wp(o,motor_teacher_forcing_);wp(o,next_motor_decode_ms_);
+    wp(o,motor_suppress_until_ms_);wp(o,last_motor_emit_ms_);wp(o,last_motor_byte_);wp(o,have_last_motor_byte_);
+
+    wp(o,static_cast<std::uint64_t>(recent_inputs_.size()));
+    for(const auto&r:recent_inputs_){wp(o,r.edge_index);wp(o,r.time_ms_lo);}
+    const auto& slots=queue_.slots(); wp(o,static_cast<std::uint64_t>(slots.size()));
+    for(const auto&slot:slots){wp(o,static_cast<std::uint64_t>(slot.size()));for(const auto&e:slot){wp(o,e.target);wp(o,e.edge_index);wp(o,e.amplitude);wp(o,e.compartment);}}
+    const auto& heat=tiers_.states();wp(o,static_cast<std::uint64_t>(heat.size()));
+    for(const auto&h:heat){wp(o,h.id);wp(o,h.score);wp(o,static_cast<std::uint8_t>(h.tier));}
+    const auto& eps=memory_.episodes();wp(o,static_cast<std::uint64_t>(eps.size()));
+    for(const auto&e:eps){wp(o,e.born_ms);wp(o,e.last_recalled_ms);wp(o,e.strength);wp(o,e.salience);wp(o,e.recalls);wv(o,e.cue);wv(o,e.engram);}
+    o.flush();if(!o)throw std::runtime_error("checkpoint flush failed");o.close();
+    std::error_code ec;std::filesystem::remove(path,ec);ec.clear();std::filesystem::rename(tmp,path,ec);
+    if(ec){std::filesystem::remove(tmp);throw std::runtime_error("checkpoint rename failed: "+ec.message());}
 }
 
 void Brain::load_checkpoint(const std::filesystem::path& path){
- std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("cannot open checkpoint for reading");std::array<char,8> magic{};in.read(magic.data(),static_cast<std::streamsize>(magic.size()));if(!in||magic!=kMagic)throw std::runtime_error("not a Shisei checkpoint");if(read_pod<std::uint32_t>(in)!=kCheckpointVersion)throw std::runtime_error("unsupported Shisei checkpoint version");
- const auto loaded_cfg=read_config(in);const auto subjective_ms=read_pod<std::uint64_t>(in);const auto training_speed=read_pod<double>(in);const auto loaded_stats=read_stats(in);const auto loaded_stamp=read_pod<std::uint32_t>(in);const auto loaded_experience_epoch=read_pod<std::uint32_t>(in);const auto loaded_recording=read_pod<bool>(in);const auto loaded_sleeping=read_pod<bool>(in);const auto loaded_modulator=read_pod<float>(in);const auto rng_state=read_pod<std::uint64_t>(in);
- auto offsets=read_vector_raw<std::uint64_t>(in,static_cast<std::uint64_t>(loaded_cfg.neurons)+1,static_cast<std::uint64_t>(loaded_cfg.neurons)+1);auto edges=read_vector_raw<PackedSynapse>(in,loaded_cfg.synapse_count(),loaded_cfg.synapse_count());auto soma=read_vector_raw<float>(in,loaded_cfg.neurons,loaded_cfg.neurons);auto adaptation=read_vector_raw<float>(in,loaded_cfg.neurons,loaded_cfg.neurons);auto calcium=read_vector_raw<float>(in,loaded_cfg.neurons,loaded_cfg.neurons);const auto dendrite_count=static_cast<std::uint64_t>(loaded_cfg.neurons)*loaded_cfg.dendrites_per_neuron;auto dendrites=read_vector_raw<float>(in,dendrite_count,dendrite_count);auto last_spikes=read_vector_raw<std::uint32_t>(in,loaded_cfg.neurons,loaded_cfg.neurons);auto active=read_vector_raw<std::uint32_t>(in,loaded_cfg.neurons);auto active_stamp=read_vector_raw<std::uint32_t>(in,loaded_cfg.neurons,loaded_cfg.neurons);auto recent_head=read_vector_raw<std::uint8_t>(in,loaded_cfg.neurons,loaded_cfg.neurons);auto experience_spikes=read_vector_raw<std::uint32_t>(in,loaded_cfg.neurons);auto experience_stamp=read_vector_raw<std::uint32_t>(in,loaded_cfg.neurons,loaded_cfg.neurons);
- const auto recent_count=read_pod<std::uint64_t>(in);const auto expected_recent=static_cast<std::uint64_t>(loaded_cfg.neurons)*kRecentSlots;if(recent_count!=expected_recent)throw std::runtime_error("checkpoint recent-input dimensions are invalid");std::vector<RecentInput> recent_inputs(static_cast<std::size_t>(recent_count));for(auto&r:recent_inputs){r.edge_index=read_pod<std::uint64_t>(in);r.time_ms_lo=read_pod<std::uint32_t>(in);if(r.edge_index>=loaded_cfg.synapse_count()&&r.time_ms_lo!=0)throw std::runtime_error("checkpoint contains invalid synapse reference");}
- const auto slot_count=read_pod<std::uint64_t>(in);const auto expected_slots=static_cast<std::uint64_t>(loaded_cfg.max_delay_ms)+2;if(slot_count!=expected_slots)throw std::runtime_error("checkpoint event queue dimensions are invalid");std::vector<std::vector<SynapticEvent>> slots(static_cast<std::size_t>(slot_count));const auto max_pending=std::min<std::uint64_t>(loaded_cfg.synapse_count(),50'000'000ULL);std::uint64_t pending=0;for(auto&slot:slots){const auto count=read_pod<std::uint64_t>(in);if(count>max_pending||pending+count>max_pending)throw std::runtime_error("checkpoint has excessive pending events");pending+=count;slot.resize(static_cast<std::size_t>(count));for(auto&ev:slot){ev.target=read_pod<std::uint32_t>(in);ev.edge_index=read_pod<std::uint64_t>(in);ev.amplitude=read_pod<float>(in);ev.compartment=read_pod<std::uint8_t>(in);if(ev.target>=loaded_cfg.neurons||ev.edge_index>=loaded_cfg.synapse_count())throw std::runtime_error("checkpoint has invalid pending event");}}
- const auto heat_count=read_pod<std::uint64_t>(in);const auto expected_heat=static_cast<std::uint64_t>((loaded_cfg.neurons+255U)/256U);if(heat_count!=expected_heat)throw std::runtime_error("checkpoint tier dimensions are invalid");std::vector<EnsembleHeat> heat(static_cast<std::size_t>(heat_count));for(auto&h:heat){h.id=read_pod<std::uint32_t>(in);h.score=read_pod<float>(in);const auto tier=read_pod<std::uint8_t>(in);if(tier>static_cast<std::uint8_t>(Tier::Hot))throw std::runtime_error("checkpoint has invalid tier");h.tier=static_cast<Tier>(tier);}
- const auto episode_count=read_pod<std::uint64_t>(in);if(episode_count>loaded_cfg.memory_max_episodes)throw std::runtime_error("checkpoint has excessive memories");std::vector<Episode> episodes;episodes.reserve(static_cast<std::size_t>(episode_count));for(std::uint64_t i=0;i<episode_count;++i){Episode e;e.born_ms=read_pod<std::uint64_t>(in);e.last_recalled_ms=read_pod<std::uint64_t>(in);e.strength=read_pod<float>(in);e.salience=read_pod<float>(in);e.recalls=read_pod<std::uint32_t>(in);e.cue=read_vector_raw<std::uint32_t>(in,loaded_cfg.memory_engram_neurons);e.engram=read_vector_raw<std::uint32_t>(in,loaded_cfg.memory_engram_neurons);for(const auto n:e.cue)if(n>=loaded_cfg.neurons)throw std::runtime_error("checkpoint memory cue is invalid");for(const auto n:e.engram)if(n>=loaded_cfg.neurons)throw std::runtime_error("checkpoint memory engram is invalid");episodes.push_back(std::move(e));}
- cfg_=loaded_cfg;network_.restore(cfg_,std::move(offsets),std::move(edges));clock_.restore(subjective_ms);clock_.set_training_speed(training_speed);queue_=EventQueue(static_cast<std::uint32_t>(expected_slots));queue_.restore_slots(std::move(slots));text_=TextCodec(0,std::min(cfg_.sensory_neurons,cfg_.neurons));tiers_=TierManager(static_cast<std::uint32_t>(expected_heat));tiers_.restore_states(std::move(heat));memory_=MemorySystem(cfg_.memory_max_episodes,cfg_.memory_engram_neurons);memory_.restore(std::move(episodes));maintenance_rng_.restore(rng_state);soma_v_=std::move(soma);adaptation_=std::move(adaptation);calcium_=std::move(calcium);dendrite_v_=std::move(dendrites);last_spike_ms_=std::move(last_spikes);active_=std::move(active);active_stamp_=std::move(active_stamp);recent_inputs_=std::move(recent_inputs);recent_head_=std::move(recent_head);experience_spikes_=std::move(experience_spikes);experience_stamp_=std::move(experience_stamp);stamp_=loaded_stamp?loaded_stamp:1;experience_epoch_=loaded_experience_epoch?loaded_experience_epoch:1;recording_experience_=loaded_recording;sleeping_=loaded_sleeping;modulator_=loaded_modulator;stats_=loaded_stats;stats_.subjective_ms=clock_.now_ms();stats_.active_neurons=static_cast<std::uint32_t>(active_.size());stats_.episodic_memories=static_cast<std::uint32_t>(memory_.size());
-}
+    std::ifstream i(path,std::ios::binary);if(!i)throw std::runtime_error("cannot open checkpoint");
+    std::array<char,8> magic{};i.read(magic.data(),static_cast<std::streamsize>(magic.size()));
+    if(!i||magic!=kMagic)throw std::runtime_error("not a Shisei v3 checkpoint");
+    if(rp<std::uint32_t>(i)!=kVersion)throw std::runtime_error("unsupported checkpoint version");
+    const auto c=rc(i);const auto t=rp<std::uint64_t>(i);const auto speed=rp<double>(i);const auto st=rstats(i);
+    const auto stamp=rp<std::uint32_t>(i);const auto exp_epoch=rp<std::uint32_t>(i);const auto recording=rp<bool>(i);
+    const auto sleeping=rp<bool>(i);const auto mod=rp<float>(i);const auto rng=rp<std::uint64_t>(i);
+    const auto n64=static_cast<std::uint64_t>(c.neurons);const auto d64=n64*c.dendrites_per_neuron;const auto e64=c.synapse_count();
+    auto offsets=rv<std::uint64_t>(i,n64+1,n64+1);auto edges=rv<PackedSynapse>(i,e64,e64);
+    auto soma=rv<float>(i,n64,n64);auto adapt=rv<float>(i,n64,n64);auto calcium=rv<float>(i,n64,n64);auto dend=rv<float>(i,d64,d64);
+    auto last=rv<std::uint32_t>(i,n64,n64);auto active=rv<std::uint32_t>(i,n64);auto astamp=rv<std::uint32_t>(i,n64,n64);
+    auto rhead=rv<std::uint8_t>(i,n64,n64);auto espikes=rv<std::uint32_t>(i,n64);auto estamp=rv<std::uint32_t>(i,n64,n64);
+    auto seqctx=rv<std::uint8_t>(i,n64,n64);
 
+    const auto mvotes=rp<std::array<std::uint16_t,256>>(i);const auto marmed=rp<std::array<bool,256>>(i);
+    const auto mlastch=rp<std::array<std::uint64_t,256>>(i);const auto msuppress=rp<std::array<std::uint64_t,256>>(i);
+    const auto mcommand=rp<std::array<std::uint64_t,256>>(i);auto mout=rs(i,16ULL*1024ULL*1024ULL);
+    const auto mtf=rp<bool>(i);const auto nextdecode=rp<std::uint64_t>(i);const auto globalsuppress=rp<std::uint64_t>(i);
+    const auto lastemit=rp<std::uint64_t>(i);const auto lastbyte=rp<std::uint8_t>(i);const auto havelast=rp<bool>(i);
+
+    const auto rn=rp<std::uint64_t>(i);if(rn!=n64*kRecentSlots)throw std::runtime_error("recent-input size invalid");
+    std::vector<RecentInput> recent(static_cast<std::size_t>(rn));for(auto&r:recent){r.edge_index=rp<std::uint64_t>(i);r.time_ms_lo=rp<std::uint32_t>(i);if(r.edge_index>=e64&&r.time_ms_lo!=0)throw std::runtime_error("bad synapse ref");}
+    const auto sn=rp<std::uint64_t>(i);if(sn!=static_cast<std::uint64_t>(c.max_delay_ms)+2)throw std::runtime_error("event queue size invalid");
+    std::vector<std::vector<SynapticEvent>> slots(static_cast<std::size_t>(sn));std::uint64_t pending=0;
+    for(auto&slot:slots){const auto count=rp<std::uint64_t>(i);pending+=count;if(pending>50'000'000ULL)throw std::runtime_error("too many pending events");slot.resize(static_cast<std::size_t>(count));for(auto&e:slot){e.target=rp<std::uint32_t>(i);e.edge_index=rp<std::uint64_t>(i);e.amplitude=rp<float>(i);e.compartment=rp<std::uint8_t>(i);if(e.target>=c.neurons||e.edge_index>=e64)throw std::runtime_error("bad event");}}
+    const auto hn=rp<std::uint64_t>(i);const auto expected_heat=static_cast<std::uint64_t>((c.neurons+255U)/256U);if(hn!=expected_heat)throw std::runtime_error("tier size invalid");
+    std::vector<EnsembleHeat> heat(static_cast<std::size_t>(hn));for(auto&h:heat){h.id=rp<std::uint32_t>(i);h.score=rp<float>(i);const auto tt=rp<std::uint8_t>(i);if(tt>static_cast<std::uint8_t>(Tier::Hot))throw std::runtime_error("bad tier");h.tier=static_cast<Tier>(tt);}
+    const auto en=rp<std::uint64_t>(i);if(en>c.memory_max_episodes)throw std::runtime_error("too many memories");std::vector<Episode> eps;eps.reserve(static_cast<std::size_t>(en));
+    for(std::uint64_t x=0;x<en;++x){Episode e;e.born_ms=rp<std::uint64_t>(i);e.last_recalled_ms=rp<std::uint64_t>(i);e.strength=rp<float>(i);e.salience=rp<float>(i);e.recalls=rp<std::uint32_t>(i);e.cue=rv<std::uint32_t>(i,c.memory_engram_neurons);e.engram=rv<std::uint32_t>(i,c.memory_engram_neurons);for(auto q:e.cue)if(q>=c.neurons)throw std::runtime_error("bad memory cue");for(auto q:e.engram)if(q>=c.neurons)throw std::runtime_error("bad memory engram");eps.push_back(std::move(e));}
+
+    cfg_=c;network_.restore(cfg_,std::move(offsets),std::move(edges));clock_.restore(t);clock_.set_training_speed(speed);
+    queue_=EventQueue(static_cast<std::uint32_t>(sn));queue_.restore_slots(std::move(slots));text_=TextCodec(0,std::min(cfg_.sensory_neurons,cfg_.neurons));
+    tiers_=TierManager(static_cast<std::uint32_t>(expected_heat));tiers_.restore_states(std::move(heat));memory_=MemorySystem(cfg_.memory_max_episodes,cfg_.memory_engram_neurons);memory_.restore(std::move(eps));maintenance_rng_.restore(rng);
+    soma_v_=std::move(soma);adaptation_=std::move(adapt);calcium_=std::move(calcium);dendrite_v_=std::move(dend);last_spike_ms_=std::move(last);
+    active_=std::move(active);active_stamp_=std::move(astamp);recent_inputs_=std::move(recent);recent_head_=std::move(rhead);experience_spikes_=std::move(espikes);experience_stamp_=std::move(estamp);sequence_context_neurons_=std::move(seqctx);
+    teacher_clamped_neurons_.assign(cfg_.neurons,0);motor_votes_=mvotes;motor_armed_=marmed;motor_last_channel_emit_ms_=mlastch;motor_channel_suppress_until_ms_=msuppress;motor_channel_command_until_ms_=mcommand;motor_output_=std::move(mout);motor_teacher_forcing_=mtf;next_motor_decode_ms_=nextdecode;motor_suppress_until_ms_=globalsuppress;last_motor_emit_ms_=lastemit;last_motor_byte_=lastbyte;have_last_motor_byte_=havelast;
+    stamp_=stamp?stamp:1;experience_epoch_=exp_epoch?exp_epoch:1;recording_experience_=recording;sleeping_=sleeping;modulator_=mod;stats_=st;stats_.subjective_ms=clock_.now_ms();stats_.active_neurons=static_cast<std::uint32_t>(active_.size());stats_.episodic_memories=static_cast<std::uint32_t>(memory_.size());
+}
 } // namespace shisei
