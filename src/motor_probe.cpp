@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     print_window(brain.motor_telemetry(), watched);
     const auto immediate = brain.take_text_output();
     std::cout << "output_hex=" << hex_bytes(immediate) << '\n';
-    observe(brain, watched, 120U, "cue_followup");
+    observe(brain, watched, 120U, "cue_after");
 
     return 0;
 }
