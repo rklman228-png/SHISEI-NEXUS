@@ -55,6 +55,18 @@ void observe(shisei::Brain& brain,
     std::cout << "output_hex=" << hex_bytes(out) << '\n';
 }
 
+void cue_and_observe(shisei::Brain& brain,
+                     unsigned char watched,
+                     std::string_view label) {
+    const std::string cue(1, static_cast<char>(watched));
+    brain.present_text(cue, 1U);
+    std::cout << "phase=" << label << "_immediate\n";
+    print_window(brain.motor_telemetry(), watched);
+    const auto immediate = brain.take_text_output();
+    std::cout << "output_hex=" << hex_bytes(immediate) << '\n';
+    observe(brain, watched, 120U, std::string(label) + "_after");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -70,21 +82,26 @@ int main(int argc, char** argv) {
 
     shisei::Brain brain(shisei::BrainConfig::smoke());
 
-    // Baseline and cue phases both start from the exact same checkpoint. The
-    // probe never saves, rewards, forces or edits the canonical life state.
+    // Every phase begins from the exact same immutable checkpoint. Nothing in
+    // this probe is ever saved back to canonical life.
     brain.load_checkpoint(checkpoint);
     (void)brain.take_text_output();
     observe(brain, watched, 120U, "baseline");
 
+    // This reproduces the live caregiver harness: input arrives immediately
+    // after restoring a checkpoint that ended in sleep.
     brain.load_checkpoint(checkpoint);
     (void)brain.take_text_output();
-    const std::string cue(1, static_cast<char>(watched));
-    brain.present_text(cue, 1U);
-    std::cout << "phase=cue_immediate\n";
-    print_window(brain.motor_telemetry(), watched);
-    const auto immediate = brain.take_text_output();
-    std::cout << "output_hex=" << hex_bytes(immediate) << '\n';
-    observe(brain, watched, 120U, "cue_after");
+    cue_and_observe(brain, watched, "cue_at_restore");
+
+    // This differs by only 32 ms of ordinary wake time. If the same learned
+    // cue now becomes an action, the culprit is the post-sleep global motor
+    // mute rather than missing sensorimotor learning.
+    brain.load_checkpoint(checkpoint);
+    (void)brain.take_text_output();
+    brain.think(32U);
+    (void)brain.take_text_output();
+    cue_and_observe(brain, watched, "cue_after_32ms_awake");
 
     return 0;
 }
