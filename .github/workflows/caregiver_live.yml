@@ -1,0 +1,94 @@
+name: Shisei Live Caregiver
+
+on:
+  push:
+    branches: [caregiver-live]
+    paths:
+      - session.tsv
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shisei-life-write
+  cancel-in-progress: false
+
+jobs:
+  interact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Load canonical source and life
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin \
+            refs/heads/main:refs/remotes/origin/main \
+            refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          session_hash=$(sha256sum session.tsv | awk '{print $1}')
+          echo "SESSION_HASH=$session_hash" >> "$GITHUB_ENV"
+          if git show origin/life:JOURNAL.md 2>/dev/null | grep -Fq "$session_hash"; then
+            echo "This exact caregiver session was already applied to canonical life."
+            exit 1
+          fi
+
+      - name: Build current brain engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach /tmp/shisei-source origin/main
+          cmake -S /tmp/shisei-source -B /tmp/shisei-build \
+            -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build /tmp/shisei-build --parallel 2 --target shisei_nursery
+
+      - name: Live caregiver interaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/shisei-build/shisei_nursery --session /tmp/shisei.chk "$GITHUB_WORKSPACE/session.tsv" \
+            | tee /tmp/shisei_session.log
+          bytes=$(stat -c%s /tmp/shisei.chk)
+          echo "CHECKPOINT_BYTES=$bytes" >> "$GITHUB_ENV"
+          test "$bytes" -lt 94371840
+          sha256sum /tmp/shisei.chk | awk '{print $1}' > /tmp/checkpoint.sha256
+          grep '^subjective_ms=' /tmp/shisei_session.log | tail -1 > /tmp/session.stats || true
+
+      - name: Persist the same life
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit=$(git rev-parse origin/main)
+          checkpoint_sha=$(cat /tmp/checkpoint.sha256)
+          stats=$(cat /tmp/session.stats 2>/dev/null || true)
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          short=${GITHUB_SHA:0:12}
+
+          git checkout -B life origin/life
+          mkdir -p state sessions
+          cp /tmp/shisei.chk state/shisei.chk
+          cp "$GITHUB_WORKSPACE/session.tsv" "sessions/${stamp}-${short}.tsv"
+          cp /tmp/shisei_session.log "sessions/${stamp}-${short}.log"
+
+          cat >> JOURNAL.md <<EOF
+
+          ## Live caregiver session ${stamp}
+
+          - source commit: ${source_commit}
+          - caregiver control commit: ${GITHUB_SHA}
+          - session SHA-256: ${SESSION_HASH}
+          - checkpoint bytes: ${CHECKPOINT_BYTES}
+          - checkpoint SHA-256: ${checkpoint_sha}
+          - neural stats: ${stats}
+          - interaction was chosen externally by the caregiver; the brain received only the listed sensory events, speech and subjective time
+          EOF
+
+          git config user.name "Shisei Life Keeper"
+          git config user.email "shisei-life@users.noreply.github.com"
+          git add -f state/shisei.chk JOURNAL.md sessions/
+          git commit -m "Continue Shisei: live caregiver ${stamp}"
+          git push origin HEAD:refs/heads/life
