@@ -1,6 +1,11 @@
-# Two new greeting encounters under v1.4 episodic scene binding. Each SAY includes the same familiar caregiver sensory identity followed by the neutral greeting; the encounters are separated beyond the maximum scene span so they remain distinct lived episodes. No requested response, correctness signal or reward is supplied.
-SAY	hi
-WAIT	1200
-SAY	hi
-WAIT	1200
-SLEEP	1400
+# Repeat the same social-initiation control after two v1.4 greeting scenes. The familiar caregiver appears without speaking, an unrelated neutral world pattern follows, then the same caregiver appears again. No speech target, requested response, correctness signal or reward is supplied.
+PRESENCE
+WAIT	300
+WAIT	600
+SENSE	0xC01D5EED
+WAIT	300
+WAIT	600
+PRESENCE
+WAIT	300
+WAIT	600
+SLEEP	1200
