@@ -32,6 +32,18 @@ struct BrainStats {
     std::uint32_t episodic_memories = 0;
 };
 
+// Read-only developer telemetry. It observes the same motor competition that
+// the brain actually used; it cannot inject a desired action or alter state.
+struct MotorWindowTelemetry {
+    std::uint64_t decoded_at_ms = 0;
+    std::uint16_t best_votes = 0;
+    std::uint16_t runner_up_votes = 0;
+    std::uint16_t threshold = 0;
+    std::uint8_t winner = 0;
+    bool emitted = false;
+    std::array<std::uint16_t, 256> votes{};
+};
+
 class Brain {
 public:
     explicit Brain(BrainConfig cfg);
@@ -59,6 +71,9 @@ public:
     [[nodiscard]] const Network& network() const noexcept { return network_; }
     [[nodiscard]] const SubjectiveClock& clock() const noexcept { return clock_; }
     [[nodiscard]] const MemorySystem& memory() const noexcept { return memory_; }
+    [[nodiscard]] const MotorWindowTelemetry& motor_telemetry() const noexcept {
+        return motor_telemetry_;
+    }
     [[nodiscard]] std::size_t modified_synapse_count() const noexcept { return dirty_edges_.size(); }
 
 private:
@@ -145,6 +160,7 @@ private:
     // Kept only to preserve the existing v8 checkpoint byte layout. No motor
     // path reads this array; it will disappear when the checkpoint format is migrated.
     std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};
+    MotorWindowTelemetry motor_telemetry_{};
     std::string motor_output_;
     std::uint64_t next_motor_decode_ms_ = 0;
     std::uint64_t motor_suppress_until_ms_ = 0;
