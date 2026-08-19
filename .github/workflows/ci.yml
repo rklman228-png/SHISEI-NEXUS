@@ -21,9 +21,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          banned='teach_response|teach_chunk|compose_from_sensory_stream|ProceduralChunk|CompositionBinding|motor_teacher_forcing|teacher_clamped|sequence_context|force_motor_byte|train_response_circuit|network_mut'
+          banned='teach_response|teach_chunk|compose_from_sensory_stream|ProceduralChunk|CompositionBinding|motor_teacher_forcing|teacher_clamped|sequence_context|force_motor_byte|train_response_circuit|network_mut|early_growth|first_contact|followup'
           if grep -REn "$banned" include src tests; then
             echo "Forbidden supervised/linguistic scaffold found in the brain code"
+            exit 1
+          fi
+          if grep -REn 'Красный мяч|Синий мяч|Blue cube|Red ball|The ball moves' src include tests; then
+            echo "Fixed caregiver curriculum leaked into source code"
             exit 1
           fi
 
@@ -36,7 +40,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
-      - name: Rehearse first caregiver session
+      - name: Rehearse curriculum-free nursery
         run: ./build/shisei_nursery --rehearsal
 
   target-checkpoint-rehearsal:
@@ -61,10 +65,11 @@ jobs:
           echo "birth_checkpoint_bytes=$bytes"
           test "$bytes" -lt 94371840
 
-      - name: Restore and continue same disposable life
+      - name: Restore and continue through generic session protocol
         run: |
           set -euo pipefail
-          ./build/shisei_nursery --resume /tmp/shisei.chk
+          printf 'WAIT\t250\nSLEEP\t250\n' > /tmp/session.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/session.tsv
           bytes=$(stat -c%s /tmp/shisei.chk)
           echo "resume_checkpoint_bytes=$bytes"
           test "$bytes" -lt 94371840

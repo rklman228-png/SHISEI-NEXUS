@@ -99,6 +99,9 @@ private:
     void observe_motor_spike(std::uint32_t neuron);
     void decode_motor_window();
     void maybe_motor_explore();
+    void bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
+                                 std::uint32_t motor_first,
+                                 std::uint32_t motor_last);
 
     BrainConfig cfg_;
     Network network_;
@@ -134,13 +137,13 @@ private:
     std::uint32_t coactivity_count_ = 0;
     std::uint64_t next_association_ms_ = 0;
 
-    // Deterministic birth graph + experienced deltas. At 100M edges the dirty
-    // bitset costs ~12.5 MB and prevents duplicate delta entries.
     std::vector<std::uint8_t> dirty_edge_bits_;
     std::vector<std::uint64_t> dirty_edges_;
 
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
+    // Kept only to preserve the existing v8 checkpoint byte layout. No motor
+    // path reads this array; it will disappear when the checkpoint format is migrated.
     std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};
     std::string motor_output_;
     std::uint64_t next_motor_decode_ms_ = 0;
