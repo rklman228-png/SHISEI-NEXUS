@@ -157,8 +157,10 @@ private:
 
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
-    // Kept only to preserve the existing v8 checkpoint byte layout. No motor
-    // path reads this array; it will disappear when the checkpoint format is migrated.
+    // This array occupies a legacy v8 checkpoint slot that used to hold a
+    // discarded command-gating mechanism. It is now purely intrinsic state:
+    // each entry is the subjective time until that motor primitive stops being
+    // "recent" for spontaneous exploration. No entry can command an action.
     std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};
     MotorWindowTelemetry motor_telemetry_{};
     std::string motor_output_;
