@@ -29,6 +29,15 @@ void Brain::initialize() {
     experience_spikes_.clear();
     queue_.clear();
     memory_.clear();
+    motor_votes_.fill(0);
+    motor_armed_.fill(true);
+    motor_output_.clear();
+    motor_teacher_forcing_ = false;
+    next_motor_decode_ms_ = 0;
+    motor_suppress_until_ms_ = 0;
+    last_motor_emit_ms_ = 0;
+    last_motor_byte_ = 0;
+    have_last_motor_byte_ = false;
     stats_ = {};
 }
 
@@ -47,7 +56,9 @@ void Brain::stimulate(std::uint32_t neuron, float amplitude) {
     activate(neuron);
 }
 
-void Brain::set_modulatory_signal(float value) noexcept { modulator_ = std::clamp(value, -1.0F, 1.0F); }
+void Brain::set_modulatory_signal(float value) noexcept {
+    modulator_ = std::clamp(value, -1.0F, 1.0F);
+}
 
 void Brain::begin_experience() {
     recording_experience_ = true;
@@ -87,7 +98,7 @@ void Brain::potentiate_recent_inputs(std::uint32_t neuron) {
         const auto& r = recent_inputs_[base + i];
         const auto age = now - r.time_ms_lo;
         if (age > 20 || r.edge_index >= edges.size()) continue;
-        auto& syn = edges[r.edge_index];
+        auto& syn = edges[static_cast<std::size_t>(r.edge_index)];
         if (!syn.plastic() || syn.dormant()) continue;
         const float window = std::exp(-static_cast<float>(age) / 10.0F);
         const float sleep_gain = sleeping_ ? 1.35F : 1.0F;
@@ -98,9 +109,12 @@ void Brain::potentiate_recent_inputs(std::uint32_t neuron) {
 void Brain::emit_spike(std::uint32_t neuron) {
     ++stats_.total_spikes;
     potentiate_recent_inputs(neuron);
+    observe_motor_spike(neuron);
     last_spike_ms_[neuron] = static_cast<std::uint32_t>(clock_.now_ms());
-    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + 0.12F);
+
+    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + 0.18F);
     adaptation_[neuron] += 1.4F;
+
     if (recording_experience_ && experience_stamp_[neuron] != experience_epoch_) {
         experience_stamp_[neuron] = experience_epoch_;
         experience_spikes_.push_back(neuron);
@@ -123,6 +137,7 @@ void Brain::emit_spike(std::uint32_t neuron) {
                 }
             }
         }
+
         SynapticEvent ev;
         ev.target = syn.target;
         ev.edge_index = idx;
@@ -136,105 +151,82 @@ void Brain::update_active_neurons() {
     const auto current = active_;
     active_.clear();
     ++stamp_;
-    if (stamp_ == 0) { std::fill(active_stamp_.begin(), active_stamp_.end(), 0); stamp_ = 1; }
+    if (stamp_ == 0) {
+        std::fill(active_stamp_.begin(), active_stamp_.end(), 0);
+        stamp_ = 1;
+    }
+
+    const bool population_busy =
+        current.size() > std::max<std::size_t>(256U, static_cast<std::size_t>(cfg_.neurons) / 8U);
+
     for (const auto neuron : current) {
         const auto base = static_cast<std::size_t>(neuron) * cfg_.dendrites_per_neuron;
         float dendritic_drive = 0.0F;
         bool branch_spike = false;
+
         for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron; ++b) {
             float& v = dendrite_v_[base + b];
             v *= sleeping_ ? 0.82F : 0.86F;
-            if (v > 0.9F) { branch_spike = true; dendritic_drive += 4.0F + 0.50F * std::tanh(v); v *= 0.35F; }
-            else dendritic_drive += 0.035F * std::tanh(v);
+            if (v > 0.9F) {
+                branch_spike = true;
+                dendritic_drive += 4.0F + 0.50F * std::tanh(v);
+                v *= 0.35F;
+            } else {
+                dendritic_drive += 0.035F * std::tanh(v);
+            }
         }
+
         adaptation_[neuron] *= sleeping_ ? 0.975F : 0.985F;
-        calcium_[neuron] *= sleeping_ ? 0.992F : 0.997F;
+        calcium_[neuron] *= sleeping_ ? 0.992F : 0.9988F;
+
+        if (!sleeping_ && !population_busy && calcium_[neuron] > 0.06F &&
+            ((clock_.now_ms() + neuron) % 11U) == 0U) {
+            const auto branch = static_cast<std::uint16_t>(
+                (neuron + static_cast<std::uint32_t>(clock_.now_ms() / 11U)) %
+                cfg_.dendrites_per_neuron);
+            dendrite_v_[base + branch] += 0.22F + 0.55F * std::min(1.0F, calcium_[neuron]);
+        }
+
         const float leak = (-65.0F - soma_v_[neuron]) * (sleeping_ ? 0.060F : 0.045F);
-        soma_v_[neuron] += leak + dendritic_drive + (branch_spike ? 2.0F : 0.0F) - adaptation_[neuron] * 0.035F;
+        const float working_bias = sleeping_ ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
+        soma_v_[neuron] += leak + dendritic_drive + (branch_spike ? 2.0F : 0.0F) +
+                           working_bias - adaptation_[neuron] * 0.035F;
+
         const float dynamic_threshold = -50.0F + calcium_[neuron] * 0.8F;
-        if (soma_v_[neuron] >= dynamic_threshold) { soma_v_[neuron] = -68.0F; emit_spike(neuron); }
-        bool still_active = std::abs(soma_v_[neuron] + 65.0F) > 0.05F;
-        for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron && !still_active; ++b)
+        if (soma_v_[neuron] >= dynamic_threshold) {
+            soma_v_[neuron] = -68.0F;
+            emit_spike(neuron);
+        }
+
+        bool still_active = std::abs(soma_v_[neuron] + 65.0F) > 0.05F ||
+                            (!sleeping_ && calcium_[neuron] > 0.015F);
+        for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron && !still_active; ++b) {
             still_active = std::abs(dendrite_v_[base + b]) > 0.01F;
+        }
         if (still_active) activate(neuron);
     }
+
     stats_.active_neurons = static_cast<std::uint32_t>(active_.size());
 }
 
 void Brain::tick() {
     apply_due_events();
     update_active_neurons();
+    decode_motor_window();
+
     if ((clock_.now_ms() % 100U) == 0U) {
         const auto ensembles = tiers_.states().size();
-        tiers_.decay_and_rebalance(std::max<std::size_t>(1, ensembles / 32), std::max<std::size_t>(1, ensembles / 8));
+        tiers_.decay_and_rebalance(std::max<std::size_t>(1, ensembles / 32),
+                                   std::max<std::size_t>(1, ensembles / 8));
     }
+
     clock_.advance_one_ms();
     stats_.subjective_ms = clock_.now_ms();
     stats_.episodic_memories = static_cast<std::uint32_t>(memory_.size());
 }
 
-void Brain::replay_episode(const Episode& episode, float amplitude) {
-    if (episode.engram.empty()) return;
-    for (const auto neuron : episode.engram) if (neuron < cfg_.neurons) stimulate(neuron, amplitude);
-    ++stats_.memory_replays;
-}
-
-void Brain::remember_experience(const std::vector<std::uint32_t>& cue) {
-    const float salience = std::clamp(0.20F + 0.65F * std::abs(modulator_) +
-                                      0.15F * std::min(1.0F, static_cast<float>(experience_spikes_.size()) / 256.0F), 0.0F, 1.0F);
-    memory_.record(clock_.now_ms(), cue, experience_spikes_, salience);
-    stats_.episodic_memories = static_cast<std::uint32_t>(memory_.size());
-}
-
-void Brain::present_text(std::string_view utf8, std::uint32_t frame_ms) {
-    std::vector<std::uint32_t> cue;
-    cue.reserve(utf8.size() * 12U);
-    begin_experience();
-    text_.for_each_frame(utf8, [&](const std::vector<std::uint32_t>& pattern) {
-        cue.insert(cue.end(), pattern.begin(), pattern.end());
-        for (const auto n : pattern) stimulate(n, 20.0F);
-        for (std::uint32_t t = 0; t < frame_ms; ++t) tick();
-    });
-    const auto recalled = memory_.recall(clock_.now_ms(), cue);
-    if (recalled.episode) { replay_episode(*recalled.episode, 3.0F); for (std::uint32_t t = 0; t < 8; ++t) tick(); }
-    remember_experience(cue);
-    recording_experience_ = false;
-}
-
-void Brain::sleep_maintenance() {
-    auto& edges = network_.edges_mut();
-    if (edges.empty()) return;
-    for (std::uint32_t i = 0; i < cfg_.structural_maintenance_samples; ++i) {
-        auto& syn = edges[static_cast<std::size_t>(maintenance_rng_.next() % edges.size())];
-        if (!syn.plastic() || syn.dormant()) continue;
-        const float w = std::abs(syn.weight());
-        if (w > 2.5F) syn.add_weight(syn.weight() > 0 ? -0.002F : 0.002F);
-        if (w < 0.010F) { syn.set_dormant(true); ++stats_.pruned_synapses; }
-    }
-    for (std::uint32_t i = 0; i < cfg_.structural_regrowth_attempts; ++i) {
-        const auto edge_index = maintenance_rng_.next() % edges.size();
-        if (!edges[static_cast<std::size_t>(edge_index)].dormant()) continue;
-        network_.regrow(edge_index, maintenance_rng_);
-        ++stats_.regrown_synapses;
-    }
-    memory_.decay_and_forget(clock_.now_ms());
-}
-
-void Brain::sleep(std::uint32_t subjective_ms) {
-    sleeping_ = true;
-    recording_experience_ = false;
-    const auto end = clock_.now_ms() + subjective_ms;
-    std::uint64_t next_replay = clock_.now_ms();
-    std::uint64_t next_maintenance = clock_.now_ms();
-    while (clock_.now_ms() < end) {
-        if (clock_.now_ms() >= next_replay) {
-            for (const auto* episode : memory_.replay_batch(clock_.now_ms(), cfg_.sleep_replay_batch)) if (episode) replay_episode(*episode, 2.25F);
-            next_replay += 250U;
-        }
-        if (clock_.now_ms() >= next_maintenance) { sleep_maintenance(); next_maintenance += 1000U; }
-        tick();
-    }
-    sleeping_ = false;
+void Brain::think(std::uint32_t subjective_ms) {
+    for (std::uint32_t i = 0; i < subjective_ms; ++i) tick();
 }
 
 } // namespace shisei

@@ -1,11 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 0.2.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(SHISEI_BUILD_TESTS "Build smoke tests" ON)
 option(SHISEI_ENABLE_HIP "Build the optional AMD HIP hot-tier backend" OFF)
-add_library(shisei_core src/brain.cpp src/memory.cpp src/checkpoint.cpp)
+add_library(shisei_core
+    src/brain_core.cpp
+    src/brain_motor.cpp
+    src/brain_experience.cpp
+    src/memory.cpp
+    src/checkpoint.cpp
+)
 target_include_directories(shisei_core PUBLIC include)
 target_compile_features(shisei_core PUBLIC cxx_std_20)
 if(MSVC)

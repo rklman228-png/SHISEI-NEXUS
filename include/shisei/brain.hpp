@@ -8,9 +8,12 @@
 #include "shisei/text_codec.hpp"
 #include "shisei/tiering.hpp"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace shisei {
@@ -34,6 +37,12 @@ public:
     void tick();
     void stimulate(std::uint32_t neuron, float amplitude);
     void present_text(std::string_view utf8, std::uint32_t frame_ms = 5);
+    void think(std::uint32_t subjective_ms);
+    void teach_response(std::string_view prompt,
+                        std::string_view response,
+                        std::uint32_t repetitions = 1);
+    [[nodiscard]] std::string take_text_output();
+
     void sleep(std::uint32_t subjective_ms);
     void set_modulatory_signal(float value) noexcept;
 
@@ -63,6 +72,18 @@ private:
     void replay_episode(const Episode& episode, float amplitude);
     void sleep_maintenance();
 
+    [[nodiscard]] std::uint32_t motor_begin() const noexcept;
+    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
+    motor_channel(unsigned char byte) const noexcept;
+    void observe_motor_spike(std::uint32_t neuron);
+    void decode_motor_window();
+    void force_motor_byte(unsigned char byte, std::uint64_t phase);
+    void bind_ensembles(const std::vector<std::uint32_t>& presynaptic,
+                        std::uint32_t post_begin,
+                        std::uint32_t post_end,
+                        float target_weight,
+                        std::uint32_t edges_per_source);
+
     BrainConfig cfg_;
     Network network_;
     SubjectiveClock clock_;
@@ -91,6 +112,17 @@ private:
     std::uint32_t experience_epoch_ = 1;
     bool recording_experience_ = false;
     bool sleeping_ = false;
+
+    // Motor text cortex: byte channels are an output organ, not a vocabulary.
+    std::array<std::uint16_t, 256> motor_votes_{};
+    std::array<bool, 256> motor_armed_{};
+    std::string motor_output_;
+    bool motor_teacher_forcing_ = false;
+    std::uint64_t next_motor_decode_ms_ = 0;
+    std::uint64_t motor_suppress_until_ms_ = 0;
+    std::uint64_t last_motor_emit_ms_ = 0;
+    std::uint8_t last_motor_byte_ = 0;
+    bool have_last_motor_byte_ = false;
 
     float modulator_ = 0.0F;
     BrainStats stats_{};

@@ -1,9 +1,11 @@
 #include "shisei/brain.hpp"
 #include "shisei/config.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <iostream>
+#include <string>
 
 int main() {
     auto cfg = shisei::BrainConfig::smoke();
@@ -14,9 +16,28 @@ int main() {
     brain.present_text("red красный", 2);
     const auto first_memories = brain.memory().size();
     assert(first_memories == 1);
+    const auto active_after_input = brain.stats().active_neurons;
+    assert(active_after_input > 0);
+
+    brain.think(500);
+    assert(brain.stats().active_neurons > 0);
+
     brain.present_text("red красный", 2);
     assert(brain.memory().size() == first_memories);
     assert(brain.stats().memory_replays > 0);
+
+    const unsigned char motor_byte = static_cast<unsigned char>('A');
+    const auto motor_count = std::min(cfg.motor_neurons, cfg.neurons);
+    const auto motor_begin = cfg.neurons - motor_count;
+    const auto first = motor_begin + (static_cast<std::uint32_t>(motor_byte) * motor_count) / 256U;
+    const auto last = motor_begin + ((static_cast<std::uint32_t>(motor_byte) + 1U) * motor_count) / 256U;
+    for (auto n = first; n < last; ++n) brain.stimulate(n, 24.0F);
+    brain.think(24);
+    const auto motor_output = brain.take_text_output();
+    assert(motor_output.find('A') != std::string::npos);
+
+    brain.teach_response("пр", "ивет", 2);
+    assert(brain.take_text_output().empty());
 
     auto& edges = brain.network_mut().edges_mut();
     for (std::size_t i = 0; i < edges.size(); i += 2) edges[i].set_dormant(true);
@@ -49,5 +70,5 @@ int main() {
 
     std::cout << "ok: " << brain.stats().total_spikes << " spikes, "
               << brain.memory().size() << " memories, " << brain.stats().memory_replays << " replays, "
-              << brain.stats().regrown_synapses << " regrown\n";
+              << brain.stats().regrown_synapses << " regrown, motor=" << motor_output << "\n";
 }
