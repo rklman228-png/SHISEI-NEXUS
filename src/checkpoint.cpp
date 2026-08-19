@@ -10,8 +10,10 @@
 namespace shisei {
 namespace {
 
-constexpr std::array<char, 8> kMagic{'S','H','I','S','E','I','0','8'};
-constexpr std::uint32_t kVersion = 8;
+constexpr std::array<char, 8> kMagicV8{'S','H','I','S','E','I','0','8'};
+constexpr std::array<char, 8> kMagicV9{'S','H','I','S','E','I','0','9'};
+constexpr std::uint32_t kVersionV8 = 8;
+constexpr std::uint32_t kVersionV9 = 9;
 
 template <class T>
 void wp(std::ostream& o, const T& v) {
@@ -179,8 +181,8 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
     if (!o) throw std::runtime_error("cannot open checkpoint temp");
 
-    o.write(kMagic.data(), static_cast<std::streamsize>(kMagic.size()));
-    wp(o, kVersion);
+    o.write(kMagicV9.data(), static_cast<std::streamsize>(kMagicV9.size()));
+    wp(o, kVersionV9);
     wc(o, cfg_);
     wp(o, clock_.now_ms());
     wp(o, clock_.training_speed());
@@ -195,8 +197,6 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     wp(o, coactivity_count_);
     wp(o, next_association_ms_);
 
-    // The deterministic 100M-edge baseline is not written. Only edges that
-    // diverged through experience are persisted.
     wp(o, static_cast<std::uint64_t>(dirty_edges_.size()));
     const auto& edges = network_.edges();
     for (const auto index : dirty_edges_) {
@@ -214,6 +214,8 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     wv(o, active_stamp_);
     wv(o, recent_head_);
     wv(o, experience_spikes_);
+    wv(o, experience_offsets_ms_);
+    wp(o, experience_started_ms_);
     wv(o, experience_stamp_);
     wv(o, coactivity_);
 
@@ -257,12 +259,14 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     wp(o, static_cast<std::uint64_t>(eps.size()));
     for (const auto& e : eps) {
         wp(o, e.born_ms);
+        wp(o, e.ended_ms);
         wp(o, e.last_recalled_ms);
         wp(o, e.strength);
         wp(o, e.salience);
         wp(o, e.recalls);
         wv(o, e.cue);
         wv(o, e.engram);
+        wv(o, e.trace);
     }
 
     o.flush();
@@ -285,8 +289,11 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
 
     std::array<char, 8> magic{};
     i.read(magic.data(), static_cast<std::streamsize>(magic.size()));
-    if (!i || magic != kMagic) throw std::runtime_error("not a Shisei v8 checkpoint");
-    if (rp<std::uint32_t>(i) != kVersion) throw std::runtime_error("unsupported checkpoint version");
+    if (!i) throw std::runtime_error("not a Shisei checkpoint");
+    const auto version = rp<std::uint32_t>(i);
+    const bool is_v8 = magic == kMagicV8 && version == kVersionV8;
+    const bool is_v9 = magic == kMagicV9 && version == kVersionV9;
+    if (!is_v8 && !is_v9) throw std::runtime_error("unsupported Shisei checkpoint version");
 
     const auto c = rc(i);
     const auto t = rp<std::uint64_t>(i);
@@ -327,6 +334,17 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     auto astamp = rv<std::uint32_t>(i, n64, n64);
     auto rhead = rv<std::uint8_t>(i, n64, n64);
     auto espikes = rv<std::uint32_t>(i, n64);
+    std::vector<std::uint16_t> eoffsets;
+    std::uint64_t exp_started = t;
+    if (is_v9) {
+        eoffsets = rv<std::uint16_t>(i, n64);
+        if (eoffsets.size() != espikes.size()) {
+            throw std::runtime_error("experience timing size invalid");
+        }
+        exp_started = rp<std::uint64_t>(i);
+    } else {
+        eoffsets.assign(espikes.size(), 0U);
+    }
     auto estamp = rv<std::uint32_t>(i, n64, n64);
     auto coactivity = rv<CoactivityTrace>(i, c.coactivity_capacity, c.coactivity_capacity);
 
@@ -397,19 +415,29 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     for (std::uint64_t x = 0; x < en; ++x) {
         Episode e;
         e.born_ms = rp<std::uint64_t>(i);
-        e.last_recalled_ms = rp<std::uint64_t>(i);
+        if (is_v9) {
+            e.ended_ms = rp<std::uint64_t>(i);
+            e.last_recalled_ms = rp<std::uint64_t>(i);
+        } else {
+            e.ended_ms = e.born_ms;
+            e.last_recalled_ms = rp<std::uint64_t>(i);
+        }
         e.strength = rp<float>(i);
         e.salience = rp<float>(i);
         e.recalls = rp<std::uint32_t>(i);
         e.cue = rv<std::uint32_t>(i, c.memory_engram_neurons);
         e.engram = rv<std::uint32_t>(i, c.memory_engram_neurons);
+        if (is_v9) {
+            e.trace = rv<TimedEngramNode>(
+                i, static_cast<std::uint64_t>(c.memory_engram_neurons) * 2ULL);
+        }
         for (const auto q : e.cue) if (q >= c.neurons) throw std::runtime_error("bad memory cue");
         for (const auto q : e.engram) if (q >= c.neurons) throw std::runtime_error("bad memory engram");
+        for (const auto& q : e.trace) if (q.neuron >= c.neurons) throw std::runtime_error("bad memory trace");
+        if (e.ended_ms < e.born_ms) throw std::runtime_error("bad memory interval");
         eps.push_back(std::move(e));
     }
 
-    // Rebuild the exact deterministic birth graph from the persisted seed, then
-    // overlay only synapses changed by Shisei's experience.
     cfg_ = c;
     network_.initialize(cfg_);
     dirty_edge_bits_.assign((network_.edges().size() + 7U) / 8U, 0);
@@ -446,6 +474,8 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     recent_inputs_ = std::move(recent);
     recent_head_ = std::move(rhead);
     experience_spikes_ = std::move(espikes);
+    experience_offsets_ms_ = std::move(eoffsets);
+    experience_started_ms_ = exp_started;
     experience_stamp_ = std::move(estamp);
     coactivity_ = std::move(coactivity);
     coactivity_head_ = co_head;
