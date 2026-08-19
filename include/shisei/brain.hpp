@@ -41,6 +41,15 @@ public:
     void teach_response(std::string_view prompt,
                         std::string_view response,
                         std::uint32_t repetitions = 1);
+    // Developmental scaffold: a cue becomes associated with a reusable
+    // premotor chunk. The emitted text is never stored in the chunk index.
+    void teach_chunk(std::string_view cue,
+                     std::string_view utterance,
+                     std::uint32_t repetitions = 1);
+    // Compose already learned chunks from whitespace-separated sensory cues.
+    // This is an early scaffold; segmentation itself will later be learned.
+    [[nodiscard]] std::string compose_segmented_text(std::string_view cues,
+                                                      std::uint32_t frame_ms = 2);
     [[nodiscard]] std::string take_text_output();
 
     void sleep(std::uint32_t subjective_ms);
@@ -59,6 +68,25 @@ private:
     struct RecentInput {
         std::uint64_t edge_index = 0;
         std::uint32_t time_ms_lo = 0;
+    };
+
+    // Hippocampal/procedural index. It stores only neural cue and circuit
+    // endpoints; the learned motor sequence itself lives in synapses.
+    struct ProceduralChunk {
+        std::vector<std::uint32_t> cue;
+        std::vector<std::uint32_t> entry;
+        std::vector<std::uint32_t> tail;
+        float strength = 1.0F;
+        std::uint32_t rehearsals = 0;
+    };
+
+    // Short-lived neural binding used to join reusable chunks for one plan.
+    // It is working state, not a learned phrase or string table.
+    struct CompositionBinding {
+        std::vector<std::uint32_t> source;
+        std::vector<std::uint32_t> target;
+        std::uint64_t trigger_at_ms = 0;
+        bool delivered = false;
     };
 
     void activate(std::uint32_t neuron);
@@ -85,6 +113,15 @@ private:
                                std::uint8_t preferred_delay_ms);
     [[nodiscard]] std::vector<std::uint32_t> recruit_sequence_context(
         std::uint32_t count, std::vector<std::uint8_t>& reserved);
+    [[nodiscard]] std::vector<std::vector<std::uint32_t>> train_response_circuit(
+        std::string_view prompt, std::string_view response, std::uint32_t repetitions);
+    [[nodiscard]] std::vector<std::uint32_t> sensory_signature(std::string_view utf8) const;
+    [[nodiscard]] float procedural_overlap(const std::vector<std::uint32_t>& a,
+                                           const std::vector<std::uint32_t>& b) const noexcept;
+    [[nodiscard]] std::size_t find_procedural_chunk(const std::vector<std::uint32_t>& cue) const noexcept;
+    void observe_composition_spike(std::uint32_t neuron);
+    void process_composition_bindings();
+    void ignite_sequence_assembly(const std::vector<std::uint32_t>& neurons);
 
     BrainConfig cfg_;
     Network network_;
@@ -113,16 +150,19 @@ private:
     std::vector<std::uint32_t> experience_stamp_;
     std::vector<std::uint8_t> teacher_clamped_neurons_;
     std::vector<std::uint8_t> sequence_context_neurons_;
+    std::vector<ProceduralChunk> procedural_chunks_;
+    std::vector<CompositionBinding> composition_bindings_;
     std::uint32_t experience_epoch_ = 1;
     bool recording_experience_ = false;
     bool sleeping_ = false;
+    bool composition_listening_ = false;
 
     // Motor text cortex: byte channels are an output organ, not a vocabulary.
     std::array<std::uint16_t, 256> motor_votes_{};
     std::array<bool, 256> motor_armed_{};
-    std::array<std::uint64_t, 256> motor_last_channel_emit_ms^ý};
+    std::array<std::uint64_t, 256> motor_last_channel_emit_ms_{};
     std::array<std::uint64_t, 256> motor_channel_suppress_until_ms_{};
-    std::array<std::uint64_t, 256> motor_channel_command_until_ms^ý};
+    std::array<std::uint64_t, 256> motor_channel_command_until_ms_{};
     std::string motor_output_;
     bool motor_teacher_forcing_ = false;
     std::uint64_t next_motor_decode_ms_ = 0;

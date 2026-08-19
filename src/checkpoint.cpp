@@ -9,8 +9,8 @@
 
 namespace shisei {
 namespace {
-constexpr std::array<char,8> kMagic{'S','H','I','S','E','I','0','3'};
-constexpr std::uint32_t kVersion = 3;
+constexpr std::array<char,8> kMagic{'S','H','I','S','E','I','0','4'};
+constexpr std::uint32_t kVersion = 4;
 
 template<class T> void wp(std::ostream& o,const T& v){
     static_assert(std::is_trivially_copyable_v<T>);
@@ -96,6 +96,11 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     wv(o,last_spike_ms_);wv(o,active_);wv(o,active_stamp_);wv(o,recent_head_);wv(o,experience_spikes_);wv(o,experience_stamp_);
     wv(o,sequence_context_neurons_);
 
+    wp(o,static_cast<std::uint64_t>(procedural_chunks_.size()));
+    for (const auto& chunk : procedural_chunks_) {
+        wv(o,chunk.cue);wv(o,chunk.entry);wv(o,chunk.tail);wp(o,chunk.strength);wp(o,chunk.rehearsals);
+    }
+
     wp(o,motor_votes_);wp(o,motor_armed_);wp(o,motor_last_channel_emit_ms_);wp(o,motor_channel_suppress_until_ms_);
     wp(o,motor_channel_command_until_ms_);ws(o,motor_output_);wp(o,motor_teacher_forcing_);wp(o,next_motor_decode_ms_);
     wp(o,motor_suppress_until_ms_);wp(o,last_motor_emit_ms_);wp(o,last_motor_byte_);wp(o,have_last_motor_byte_);
@@ -116,7 +121,7 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
 void Brain::load_checkpoint(const std::filesystem::path& path){
     std::ifstream i(path,std::ios::binary);if(!i)throw std::runtime_error("cannot open checkpoint");
     std::array<char,8> magic{};i.read(magic.data(),static_cast<std::streamsize>(magic.size()));
-    if(!i||magic!=kMagic)throw std::runtime_error("not a Shisei v3 checkpoint");
+    if(!i||magic!=kMagic)throw std::runtime_error("not a Shisei v4 checkpoint");
     if(rp<std::uint32_t>(i)!=kVersion)throw std::runtime_error("unsupported checkpoint version");
     const auto c=rc(i);const auto t=rp<std::uint64_t>(i);const auto speed=rp<double>(i);const auto st=rstats(i);
     const auto stamp=rp<std::uint32_t>(i);const auto exp_epoch=rp<std::uint32_t>(i);const auto recording=rp<bool>(i);
@@ -127,6 +132,21 @@ void Brain::load_checkpoint(const std::filesystem::path& path){
     auto last=rv<std::uint32_t>(i,n64,n64);auto active=rv<std::uint32_t>(i,n64);auto astamp=rv<std::uint32_t>(i,n64,n64);
     auto rhead=rv<std::uint8_t>(i,n64,n64);auto espikes=rv<std::uint32_t>(i,n64);auto estamp=rv<std::uint32_t>(i,n64,n64);
     auto seqctx=rv<std::uint8_t>(i,n64,n64);
+
+    const auto chunk_count=rp<std::uint64_t>(i);
+    if(chunk_count>c.memory_max_episodes)throw std::runtime_error("too many procedural chunks");
+    std::vector<ProceduralChunk> chunks;chunks.reserve(static_cast<std::size_t>(chunk_count));
+    for(std::uint64_t x=0;x<chunk_count;++x){
+        ProceduralChunk chunk;
+        chunk.cue=rv<std::uint32_t>(i,std::max<std::uint64_t>(16ULL,c.memory_engram_neurons));
+        chunk.entry=rv<std::uint32_t>(i,c.memory_engram_neurons);
+        chunk.tail=rv<std::uint32_t>(i,c.memory_engram_neurons);
+        chunk.strength=rp<float>(i);chunk.rehearsals=rp<std::uint32_t>(i);
+        for(auto q:chunk.cue)if(q>=c.sensory_neurons)throw std::runtime_error("bad procedural cue");
+        for(auto q:chunk.entry)if(q>=c.neurons)throw std::runtime_error("bad procedural entry");
+        for(auto q:chunk.tail)if(q>=c.neurons)throw std::runtime_error("bad procedural tail");
+        chunks.push_back(std::move(chunk));
+    }
 
     const auto mvotes=rp<std::array<std::uint16_t,256>>(i);const auto marmed=rp<std::array<bool,256>>(i);
     const auto mlastch=rp<std::array<std::uint64_t,256>>(i);const auto msuppress=rp<std::array<std::uint64_t,256>>(i);
@@ -148,7 +168,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path){
     queue_=EventQueue(static_cast<std::uint32_t>(sn));queue_.restore_slots(std::move(slots));text_=TextCodec(0,std::min(cfg_.sensory_neurons,cfg_.neurons));
     tiers_=TierManager(static_cast<std::uint32_t>(expected_heat));tiers_.restore_states(std::move(heat));memory_=MemorySystem(cfg_.memory_max_episodes,cfg_.memory_engram_neurons);memory_.restore(std::move(eps));maintenance_rng_.restore(rng);
     soma_v_=std::move(soma);adaptation_=std::move(adapt);calcium_=std::move(calcium);dendrite_v_=std::move(dend);last_spike_ms_=std::move(last);
-    active_=std::move(active);active_stamp_=std::move(astamp);recent_inputs_=std::move(recent);recent_head_=std::move(rhead);experience_spikes_=std::move(espikes);experience_stamp_=std::move(estamp);sequence_context_neurons_=std::move(seqctx);
+    active_=std::move(active);active_stamp_=std::move(astamp);recent_inputs_=std::move(recent);recent_head_=std::move(rhead);experience_spikes_=std::move(espikes);experience_stamp_=std::move(estamp);sequence_context_neurons_=std::move(seqctx);procedural_chunks_=std::move(chunks);
     teacher_clamped_neurons_.assign(cfg_.neurons,0);motor_votes_=mvotes;motor_armed_=marmed;motor_last_channel_emit_ms_=mlastch;motor_channel_suppress_until_ms_=msuppress;motor_channel_command_until_ms_=mcommand;motor_output_=std::move(mout);motor_teacher_forcing_=mtf;next_motor_decode_ms_=nextdecode;motor_suppress_until_ms_=globalsuppress;last_motor_emit_ms_=lastemit;last_motor_byte_=lastbyte;have_last_motor_byte_=havelast;
     stamp_=stamp?stamp:1;experience_epoch_=exp_epoch?exp_epoch:1;recording_experience_=recording;sleeping_=sleeping;modulator_=mod;stats_=st;stats_.subjective_ms=clock_.now_ms();stats_.active_neurons=static_cast<std::uint32_t>(active_.size());stats_.episodic_memories=static_cast<std::uint32_t>(memory_.size());
 }

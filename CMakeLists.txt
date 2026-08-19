@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 0.4.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,7 @@ option(SHISEI_ENABLE_HIP "Build the optional AMD HIP hot-tier backend" OFF)
 add_library(shisei_core
     src/brain_core.cpp
     src/brain_motor.cpp
+    src/brain_composition.cpp
     src/brain_experience.cpp
     src/memory.cpp
     src/checkpoint.cpp
@@ -41,4 +42,8 @@ if(SHISEI_BUILD_TESTS)
     add_executable(shisei_sequence tests/sequence.cpp)
     target_link_libraries(shisei_sequence PRIVATE shisei_core)
     add_test(NAME shisei_sequence COMMAND shisei_sequence)
+
+    add_executable(shisei_composition tests/composition.cpp)
+    target_link_libraries(shisei_composition PRIVATE shisei_core)
+    add_test(NAME shisei_composition COMMAND shisei_composition)
 endif()
