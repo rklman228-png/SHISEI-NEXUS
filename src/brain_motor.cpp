@@ -53,11 +53,28 @@ void Brain::maybe_motor_explore() {
     const auto [first, last] = motor_channel(byte);
     if (first >= last) return;
 
-    // Exploration has no desired symbol. A random actuator population is fired;
-    // the resulting byte is then sensed through the ordinary reafferent path.
-    motor_channel_command_until_ms_[byte] = clock_.now_ms() + 24U;
+    // Babbling is an action, not a desired symbol. A random actuator population
+    // is excited and only its actual neural activity may produce an output.
     for (auto n = first; n < last; ++n) stimulate(n, 22.0F);
     ++stats_.motor_explorations;
+}
+
+void Brain::bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
+                                    std::uint32_t motor_first,
+                                    std::uint32_t motor_last) {
+    if (sensory.empty() || motor_first >= motor_last) return;
+
+    // Generic inverse-model learning: after an action produces a sensation,
+    // plasticity links that *experienced consequence* back to the motor ensemble
+    // that actually caused it. There is no desired byte, word, label or target
+    // response here. The same rule can later be used by other embodied motors.
+    for (const auto receptor : sensory) {
+        for (auto motor = motor_first; motor < motor_last; ++motor) {
+            if (associate_temporal_pair(receptor, motor, 1U, 9.0F)) {
+                ++stats_.temporal_associations;
+            }
+        }
+    }
 }
 
 void Brain::decode_motor_window() {
@@ -90,33 +107,32 @@ void Brain::decode_motor_window() {
     const auto threshold = static_cast<std::uint16_t>(
         std::max<std::uint32_t>(1U, (cohort + 1U) / 2U));
 
-    const bool fresh_command =
-        motor_channel_command_until_ms_[winner] != 0 &&
-        now <= motor_channel_command_until_ms_[winner];
-
-    if (fresh_command && best >= threshold &&
-        best >= static_cast<std::uint16_t>(second + 1U)) {
+    // There is deliberately no external "fresh command" bit. If a coherent
+    // motor population spikes strongly enough, it is an action. This is what
+    // lets learned sensory/cortical paths eventually drive speech by themselves.
+    if (best >= threshold && best >= static_cast<std::uint16_t>(second + 1U) &&
+        now >= motor_channel_suppress_until_ms_[winner]) {
         const bool same_too_soon =
             have_last_motor_byte_ &&
             last_motor_byte_ == static_cast<std::uint8_t>(winner) &&
-            (now - last_motor_emit_ms_) < 8U;
+            (now - last_motor_emit_ms_) < 10U;
 
         if (!same_too_soon) {
             motor_output_.push_back(static_cast<char>(winner));
             last_motor_byte_ = static_cast<std::uint8_t>(winner);
             last_motor_emit_ms_ = now;
             have_last_motor_byte_ = true;
-            motor_channel_suppress_until_ms_[winner] = now + 12U;
-            motor_channel_command_until_ms_[winner] = 0;
+            motor_channel_suppress_until_ms_[winner] = now + 18U;
 
-            // Reafference is the only built-in sensorimotor fact: when the text
-            // actuator produces a byte, the text sensor observes the same byte.
-            // Ordinary coactivity/STDP must discover every useful inverse link.
-            for (const auto n : text_.encode_byte(static_cast<unsigned char>(winner))) {
-                stimulate(n, 3.0F);
-            }
-
+            const auto sensory = text_.encode_byte(static_cast<unsigned char>(winner));
             const auto [first, last] = motor_channel(static_cast<unsigned char>(winner));
+
+            // The action is heard through the ordinary sensory organ. The
+            // inverse model is learned from this experienced action→sensation
+            // contingency, not from a teacher supplying the answer.
+            for (const auto n : sensory) stimulate(n, 4.0F);
+            bind_reafferent_inverse(sensory, first, last);
+
             for (auto n = first; n < last; ++n) {
                 soma_v_[n] = -72.0F;
                 adaptation_[n] += 2.5F;
