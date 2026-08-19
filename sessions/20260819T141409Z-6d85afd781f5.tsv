@@ -1,0 +1,10 @@
+# Chosen after observing the canonical quiet-calibration log: Shisei repeatedly produced the printable micro-vocalization I. Caregiver mirrors only that self-produced signal; no expected reply is supplied.
+SAY	I
+WAIT	20000
+SAY	I
+WAIT	20000
+SAY	I
+WAIT	40000
+SLEEP	15000
+PRESENCE
+WAIT	30000
