@@ -15,6 +15,13 @@
 
 namespace {
 
+// A text byte is currently Shisei's simplest vocal/sensory primitive. Two
+// milliseconds between primitives was much shorter than the 12 ms motor
+// integration window, so adjacent sounds were effectively presented on top of
+// each other. Caregiver speech now unfolds in subjective time instead. This is
+// sensory timing only; it does not imply a desired response.
+constexpr std::uint32_t kCaregiverVocalFrameMs = 60U;
+
 std::vector<std::uint32_t> world_pattern(const shisei::Brain& brain,
                                          std::uint64_t seed,
                                          std::uint32_t width = 24) {
@@ -121,10 +128,17 @@ void run_session(shisei::Brain& brain, const std::filesystem::path& path) {
         const auto command = parts[0];
 
         if (command == "SAY") {
-            if (parts.size() != 2) throw std::runtime_error("SAY needs exactly one text field");
+            if (parts.size() != 2 && parts.size() != 3) {
+                throw std::runtime_error("SAY needs text, optionally preceded by frame milliseconds");
+            }
+            const auto frame_ms = parts.size() == 3 ? parse_ms(parts[1]) : kCaregiverVocalFrameMs;
+            if (frame_ms == 0 || frame_ms > 2'000U) {
+                throw std::runtime_error("SAY frame milliseconds must be 1..2000");
+            }
+            const auto text = parts.size() == 3 ? parts[2] : parts[1];
             present_caregiver(brain);
-            std::cout << "Father: " << parts[1] << '\n';
-            brain.present_text(parts[1], 2);
+            std::cout << "Father: " << text << '\n';
+            brain.present_text(text, frame_ms);
             drain_output(brain);
             continue;
         }
