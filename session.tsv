@@ -1,6 +1,8 @@
-# During free v1.2 babbling Shisei herself produced the a motor primitive, so it now has experienced reafferent calibration. Mirror that sound once; no expected response, correctness label or reward is supplied.
+# m and a now both echo independently from Shisei's own calibrated motor repertoire. Present them as two ordinary caregiver sounds 60 subjective ms apart; no request to repeat, target response, correctness label or reward is supplied.
+SAY	m
+WAIT	60
 SAY	a
-WAIT	200
-WAIT	400
-WAIT	800
+WAIT	180
+WAIT	360
+WAIT	720
 SLEEP	1000
