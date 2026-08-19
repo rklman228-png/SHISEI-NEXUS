@@ -1,0 +1,10 @@
+# Live caregiver contact. No target response, no lesson sequence, no labels.
+PRESENCE
+WAIT	120000
+SLEEP	30000
+PRESENCE
+WAIT	120000
+SLEEP	30000
+PRESENCE
+WAIT	120000
+SLEEP	30000
