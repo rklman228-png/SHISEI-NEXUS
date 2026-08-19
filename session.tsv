@@ -1,10 +1,10 @@
-# Live caregiver contact retry after persistence fix. No target response, no lesson sequence, no labels.
+# Chosen after observing the canonical quiet-calibration log: Shisei repeatedly produced the printable micro-vocalization I. Caregiver mirrors only that self-produced signal; no expected reply is supplied.
+SAY	I
+WAIT	20000
+SAY	I
+WAIT	20000
+SAY	I
+WAIT	40000
+SLEEP	15000
 PRESENCE
-WAIT	120000
-SLEEP	30000
-PRESENCE
-WAIT	120000
-SLEEP	30000
-PRESENCE
-WAIT	120000
-SLEEP	30000
+WAIT	30000
