@@ -1,5 +1,5 @@
-# Re-run the same one-turn latency probe on Shisei v1.1. The comment is provenance only; the brain receives the same single I and subjective timing. No target response or reward is supplied.
-SAY	I
+# Chosen after Shisei herself produced w on v1.1. Caregiver mirrors that newly calibrated self-produced sound once; no target response or reward is supplied.
+SAY	w
 WAIT	200
 WAIT	400
 WAIT	800
