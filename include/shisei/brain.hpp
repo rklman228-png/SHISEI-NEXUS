@@ -1,0 +1,76 @@
+#pragma once
+
+#include "shisei/config.hpp"
+#include "shisei/event_queue.hpp"
+#include "shisei/network.hpp"
+#include "shisei/subjective_clock.hpp"
+#include "shisei/text_codec.hpp"
+#include "shisei/tiering.hpp"
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace shisei {
+
+struct BrainStats {
+    std::uint64_t subjective_ms = 0;
+    std::uint64_t total_spikes = 0;
+    std::uint64_t total_synaptic_events = 0;
+    std::uint32_t active_neurons = 0;
+};
+
+class Brain {
+public:
+    explicit Brain(BrainConfig cfg);
+
+    void initialize();
+    void tick();
+    void stimulate(std::uint32_t neuron, float amplitude);
+    void present_text(std::string_view utf8, std::uint32_t frame_ms = 5);
+    void set_modulatory_signal(float value) noexcept;
+
+    [[nodiscard]] const BrainStats& stats() const noexcept { return stats_; }
+    [[nodiscard]] const Network& network() const noexcept { return network_; }
+    [[nodiscard]] Network& network_mut() noexcept { return network_; }
+    [[nodiscard]] const SubjectiveClock& clock() const noexcept { return clock_; }
+
+private:
+    struct RecentInput {
+        std::uint32_t edge_index_lo = 0;
+        std::uint32_t time_ms_lo = 0;
+    };
+
+    void activate(std::uint32_t neuron);
+    void apply_due_events();
+    void update_active_neurons();
+    void emit_spike(std::uint32_t neuron);
+    void record_recent_input(std::uint32_t target, std::uint32_t edge_index_lo);
+    void potentiate_recent_inputs(std::uint32_t neuron);
+
+    BrainConfig cfg_;
+    Network network_;
+    SubjectiveClock clock_;
+    EventQueue queue_;
+    TextCodec text_;
+    TierManager tiers_;
+
+    std::vector<float> soma_v_;
+    std::vector<float> adaptation_;
+    std::vector<float> calcium_;
+    std::vector<float> dendrite_v_;
+    std::vector<std::uint32_t> last_spike_ms_;
+
+    std::vector<std::uint32_t> active_;
+    std::vector<std::uint32_t> active_stamp_;
+    std::uint32_t stamp_ = 1;
+
+    static constexpr std::uint32_t kRecentSlots = 8;
+    std::vector<RecentInput> recent_inputs_;
+    std::vector<std::uint8_t> recent_head_;
+
+    float modulator_ = 0.0F;
+    BrainStats stats_{};
+};
+
+} // namespace shisei
