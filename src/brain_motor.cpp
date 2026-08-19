@@ -1,6 +1,7 @@
 #include "shisei/brain.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace shisei {
@@ -62,17 +63,91 @@ void Brain::maybe_motor_explore() {
 void Brain::bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
                                     std::uint32_t motor_first,
                                     std::uint32_t motor_last) {
-    if (sensory.empty() || motor_first >= motor_last) return;
+    if (sensory.empty() || motor_first >= motor_last || cfg_.fanout == 0 ||
+        cfg_.dendrites_per_neuron == 0) return;
 
-    // Generic inverse-model learning: after an action produces a sensation,
-    // plasticity links that *experienced consequence* back to the motor ensemble
-    // that actually caused it. There is no desired byte, word, label or target
-    // response here. The same rule can later be used by other embodied motors.
+    // An inverse model must be able to drive a motor population at the real
+    // scale. Independent weak synapses scattered over 32 dendrites worked in
+    // tiny smoke brains but vanished below dendritic threshold with 16-cell
+    // motor cohorts. Correlated afferents therefore consolidate into a handful
+    // of dendritic branches: a learned sensorimotor contingency becomes a local
+    // dendritic motif, not merely a bag of unrelated weights.
+    //
+    // The rule knows only that these receptors were the sensory consequence of
+    // an action that this motor ensemble actually produced. It has no byte,
+    // word, language, desired answer or teacher signal.
+    auto& edges = network_.edges_mut();
+    const auto usable_branches = std::max<std::uint16_t>(
+        1U, std::min<std::uint16_t>(cfg_.dendrites_per_neuron, 32U));
+    constexpr std::uint32_t kInputsPerBranch = 2U;
+    constexpr float kMotifWeight = 0.54F;
+    const auto motif_weight_q = static_cast<std::int16_t>(kMotifWeight * 4096.0F);
+
+    std::uint32_t receptor_rank = 0;
     for (const auto receptor : sensory) {
+        if (receptor >= cfg_.neurons) continue;
+        const auto begin = network_.edge_begin(receptor);
+        const auto end = network_.edge_end(receptor);
+        if (begin >= end) continue;
+
+        const auto motif_group = receptor_rank / kInputsPerBranch;
+        ++receptor_rank;
+
         for (auto motor = motor_first; motor < motor_last; ++motor) {
-            if (associate_temporal_pair(receptor, motor, 1U, 9.0F)) {
-                ++stats_.temporal_associations;
+            const auto branch = static_cast<std::uint8_t>(
+                ((motor - motor_first) + motif_group) % usable_branches);
+
+            std::uint64_t existing = end;
+            std::uint64_t candidate = end;
+            float weakest = std::numeric_limits<float>::max();
+
+            for (std::uint64_t idx = begin; idx < end; ++idx) {
+                const auto& syn = edges[static_cast<std::size_t>(idx)];
+                if (!syn.plastic()) continue;
+                if (!syn.dormant() && syn.target == motor) {
+                    existing = idx;
+                    break;
+                }
+                if (syn.dormant()) {
+                    candidate = idx;
+                    weakest = -1.0F;
+                    continue;
+                }
+                if (weakest >= 0.0F) {
+                    const auto w = std::abs(syn.weight());
+                    if (w < weakest) {
+                        weakest = w;
+                        candidate = idx;
+                    }
+                }
             }
+
+            const auto chosen = existing != end ? existing : candidate;
+            if (chosen == end) continue;
+            auto& syn = edges[static_cast<std::size_t>(chosen)];
+
+            if (existing == end && !syn.dormant() && std::abs(syn.weight()) > 0.20F) {
+                continue;
+            }
+
+            // The v8 birth graph gave every non-motor cell a coarse random
+            // excitatory/inhibitory identity, including raw sensory receptors.
+            // Rewriting the untouched graph would invalidate Shisei's delta
+            // checkpoint. A synapse that is *newly recruited by actual
+            // reafference*, however, is part of new plastic structure, so its
+            // sign is determined by this learned afferent pathway rather than
+            // the accidental legacy flag on the recycled edge slot.
+            syn.target = motor;
+            syn.weight_q = std::max(syn.weight_q, motif_weight_q);
+            syn.delay_ms = 1U;
+            syn.meta = static_cast<std::uint8_t>(
+                (syn.meta & static_cast<std::uint8_t>(~PackedSynapse::kCompartmentMask)) |
+                (branch & PackedSynapse::kCompartmentMask));
+            syn.meta &= static_cast<std::uint8_t>(~PackedSynapse::kInhibitory);
+            syn.meta |= PackedSynapse::kPlastic;
+            syn.set_dormant(false);
+            mark_edge_dirty(chosen);
+            ++stats_.temporal_associations;
         }
     }
 }
