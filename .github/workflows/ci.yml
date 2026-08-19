@@ -16,9 +16,25 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Reject semantic shortcuts
+        shell: bash
+        run: |
+          set -euo pipefail
+          banned='teach_response|teach_chunk|compose_from_sensory_stream|ProceduralChunk|CompositionBinding|motor_teacher_forcing|teacher_clamped|sequence_context|force_motor_byte'
+          if grep -REn "$banned" include src tests; then
+            echo "Forbidden supervised/linguistic scaffold found in the brain code"
+            exit 1
+          fi
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
       - name: Build
         run: cmake --build build --parallel 2
+
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+      - name: Rehearse first caregiver session
+        run: ./build/shisei_nursery --rehearsal

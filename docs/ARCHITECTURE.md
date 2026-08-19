@@ -1,65 +1,62 @@
-# Shisei architecture v0.1
+# Shisei architecture v0.7
 
-Shisei is not designed as a transformer, frozen inference model, or text generator with a personality layer. The long-term experiment is a continuously developing neural system whose behavior is produced by persistent internal state and local learning.
+Shisei is a persistent event-driven neural experiment. The architecture is intentionally biased toward mechanisms that could support development from experience and against mechanisms that smuggle finished language behavior into the system.
 
-## Physical budget
+## Physical substrate
 
-Primary target hardware:
+Target hardware:
 
-- Ryzen 5 5600
-- 16 GB system RAM
-- Radeon RX 7600 8 GB VRAM
-- SSD as cold storage/checkpoint storage
+- Ryzen 5 5600;
+- 16 GB RAM;
+- Radeon RX 7600 8 GB VRAM;
+- SSD for cold state and checkpoints.
 
-The current 100M-synapse target uses an 8-byte packed structural synapse: about **0.8 GB for the edge array**. Dynamic traces are intentionally sparse and attached only to recent/hot activity. This is necessary if the architecture is ever to grow past 100M without multiplying RAM requirements by every biological state variable.
+The current target graph contains 100M packed 8-byte synapses. Dynamic state is stored per cell/active dendrite rather than attaching a large plasticity object to every edge.
 
-## Cell model
+## Cell dynamics
 
-v0.1 is deliberately not Hodgkin-Huxley. It is a reduced active-dendrite model used to validate the engine:
+The current cell is a reduced active-dendrite model, not a claim of biophysical equivalence. It includes dendritic compartments, nonlinear branch events, soma voltage, adaptation, calcium-like activity trace, axonal delays, inhibition and local timing-dependent plasticity.
 
-- 32 dendritic compartments per target cell in the 100M profile;
-- local dendritic decay and nonlinear branch events;
-- somatic membrane state;
-- adaptive threshold through calcium/adaptation state;
-- axonal spike events with delays;
-- excitatory/inhibitory source populations;
-- local timing-dependent plasticity using only recent active inputs.
+## Generic temporal structural learning
 
-The engine layout allows the cell model to become more biophysical without changing the graph format.
+v0.7 removes the supervised sequence/chunk scaffolds used in earlier engine experiments.
 
-## Event-driven execution
+A fixed-size ring records only recent spike events `(neuron, subjective_time)`. Periodically the structural plasticity mechanism samples nearby-in-time events. Existing plastic connections may strengthen; dormant or weak excitatory axons may be retargeted conservatively toward neurons that repeatedly became active nearby in time.
 
-The entire graph is never swept for every millisecond. Incoming events activate cells. Spiking cells traverse only their outgoing synapses. Inactive ensembles accumulate no per-tick synaptic compute.
+The mechanism receives no modality or language metadata. It cannot ask whether a neuron represented text, a world sensation, a motor action, a word boundary or a correct answer.
 
-## Hot / warm / cold
+Near-synchronous activity can occasionally grow a weak reverse association. This is useful for generic sensorimotor inverse learning: a self-generated action and its sensory consequence may gradually become mutually predictive without a teacher specifying the correct action.
 
-The complete graph is owned by CPU/host storage. Activity heat is tracked in 256-neuron ensembles.
+## Text sensory organ
 
-- **Hot:** promoted to VRAM and processed by the GPU backend.
-- **Warm:** resident in RAM and ready for promotion.
-- **Cold:** structurally persistent but not part of the current working set; later versions may page cold ensembles from SSD.
+A UTF-8 byte activates a stable sparse receptor pattern. The encoder does **not** receive the position of that byte in the current message. Repeated symbols therefore have identical peripheral sensory identity; sequence context must come from recurrent brain state.
 
-`gpu/hip_hot_tier.hip` is the first RX 7600 path. AMD currently supports RX 7600 (gfx1102) in the Windows HIP SDK. The GPU backend is intentionally a tier, not the owner of the whole brain.
+No tokenizer, whitespace rule, lexicon or grammar metadata exists in the neural engine.
 
-## Time
+## Non-text sensation
 
-Neural equations use **subjective milliseconds** only. Training acceleration changes how quickly the orchestrator advances subjective time relative to wall-clock time; it must never compress social causality inside Shisei's own timeline.
+Part of the sensory range is reserved for other synthetic senses. A world may activate stable sparse patterns there. The world is allowed to have causal structure; the brain receives only receptor activity, not symbolic labels for the cause.
 
-## Language boundary
+This is the first grounding path for caregiver language: the same sensory event can recur near different Russian and English utterances without injecting a translation pair into the brain.
 
-There is no vocabulary tokenizer. UTF-8 arrives as a temporal sensory stream transformed into sparse sensory spike patterns. Russian and English therefore share the same sensory mechanism and must be learned from temporal/contextual experience.
+## Motor text organ and babbling
 
-The text boundary is an organ, not a hidden language model.
+The final motor population is a 256-channel digital actuator. Which actuator channel emits which byte is part of the embodiment, analogous to a physical actuator having defined consequences.
 
-## Memory
+The brain is not given an inverse dictionary. Instead a low-rate exploration mechanism occasionally activates a random motor population. The produced byte immediately returns through the ordinary text sensor as reafference. Generic timing plasticity must learn useful sensor↔motor relationships.
 
-No vector database or external semantic-memory store is allowed to impersonate Shisei's memory. Long-term knowledge must ultimately be represented by the changing neural system. Technical checkpoints are external engineering backups and are not memories accessible to Shisei.
+Meaningful language output is **not yet achieved**. Garbage motor output and silence are valid developmental states.
 
-## Next engine milestones
+## Memory and sleep
 
-1. Validate 100M allocation and sparse event throughput on the target PC.
-2. Finish HIP compute kernels and asynchronous ensemble promotion/demotion.
-3. Add hippocampal-like replay/consolidation circuits rather than symbolic log recall.
-4. Add structural plasticity: synaptogenesis and pruning under a fixed memory budget.
-5. Add a motor text surface and imitation curriculum without embedding an LLM decoder.
-6. Add accelerated subjective-life orchestration and sleep/consolidation cycles.
+Episodic traces record sparse neural cues/engrams with salience, reactivation count and decay. Sleep replays memories into the same neural substrate and performs pruning/regrowth. Semantic knowledge is expected to become distributed in the network rather than living in a key/value database.
+
+## Subjective time
+
+All neural equations use subjective milliseconds. Future accelerated upbringing may compute subjective intervals faster than wall time, but events inside Shisei's life retain ordinary causal delays. A caregiver response may already be computed while delivery is withheld until the appropriate subjective time.
+
+## Checkpoints
+
+Checkpoint v7 stores the complete current neural graph and dynamic state, including temporal coactivity history and motor state. Checkpoints are external engineering backups; they are not memories available to Shisei.
+
+Rollback is for mechanism failure/state corruption, not personality editing.

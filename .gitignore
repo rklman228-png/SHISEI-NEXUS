@@ -1,6 +1,8 @@
 build/
 out/
 checkpoints/
+state/
+*.chk
 *.bin
 *.tmp
 .vscode/

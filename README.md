@@ -1,50 +1,74 @@
 # Shisei
 
-**Шисэй** is an experimental, continuously developing digital nervous system. The goal is not to build a smaller ChatGPT. The goal is to test how far a persistent, event-driven, biologically inspired network can develop language, memory, preferences, self-modeling and social behavior from experience.
+**Шисэй** is an experimental continuously developing digital nervous system. The project deliberately does not hide a Transformer, pretrained language model, lookup-table chatbot or scripted personality behind a biological-looking shell.
 
-This repository starts from a clean tree. Previous projects are intentionally not part of Shisei.
+Current engine version: **0.7**.
 
-## First target
+## Non-negotiable rule: experience, not answer injection
 
-- 100,000 cells
-- 32 reduced active-dendrite compartments per cell
-- 100,000,000 packed synapses
-- sparse/event-driven execution
-- 16 GB RAM budget
-- RX 7600 8 GB as a hot-ensemble accelerator
-- SSD reserved for cold structures and technical checkpoints
+The brain API has no `teach_response`, `teach_chunk`, token boundary, vocabulary table, phrase composer or correct-output parameter.
 
-The packed structural synapse is exactly 8 bytes, so the 100M edge array is ~0.8 GB before allocator/auxiliary state. The expensive dynamic plasticity state is kept only around recent/hot activity instead of blindly attaching dozens of bytes to all 100M edges.
+Caregivers are allowed to arrange experiences exactly like real caregivers do: speak, repeat, show the same thing in different contexts, wait, play, make mistakes and let consequences happen. The caregiver may know what lesson they are trying to create; the brain never receives that lesson plan or a target answer.
 
-## Build CPU smoke profile
+The current learning mechanisms are generic:
+
+- local timing-dependent synaptic plasticity;
+- conservative structural growth between neurons that repeatedly fire near each other in time;
+- recurrent working activity;
+- episodic memory, replay and forgetting;
+- spontaneous motor exploration with reafferent sensory feedback;
+- sleep replay, pruning and regrowth.
+
+None of those mechanisms knows what a word, sentence, translation, grammar role or correct answer is.
+
+## Sensory boundary
+
+UTF-8 is a digital sensory organ, not a tokenizer. A byte always activates the same sparse receptor population. The codec is not told the byte's position in a message. Temporal position must therefore be represented by Shisei's recurrent state.
+
+The sensory cortex also exposes an unlabeled non-text range so a nursery/world can provide stable synthetic sensations that coexist with caregiver speech. The brain sees only neuron activity, never labels such as `BALL`, `RED` or `MOVING`.
+
+## First caregiver rehearsal
 
 ```bash
-cmake -S . -B build -G Ninja
+cmake -S . -B build
 cmake --build build
-ctest --test-dir build --output-on-failure
-./build/shisei
+./build/shisei_nursery --rehearsal
 ```
 
-The default executable uses a small smoke network so a developer cannot accidentally allocate the full target graph.
+The rehearsal uses the smoke network and is disposable. It exposes a newborn network to Russian and English from the first session plus stable non-text world sensations. **There are no expected Shisei replies in the session.** Silence or garbage motor babble is a valid early result.
 
-To allocate the 100M profile intentionally:
+## Actual birth on the target machine
+
+The real persistent biography should not begin on an ephemeral CI runner. When the target machine is ready:
 
 ```bash
-./build/shisei --target
+./build/shisei_nursery --birth state/shisei.chk
 ```
 
-## AMD GPU path
+This refuses to overwrite an existing life checkpoint. Continue later with:
 
-The first GPU backend is in `gpu/hip_hot_tier.hip`. It is deliberately separate from the portable CPU build because AMD's Windows HIP SDK uses its own compiler/tooling. It owns only promoted hot synapses; CPU memory remains the source of truth for the whole graph.
+```bash
+./build/shisei_nursery --resume state/shisei.chk
+```
 
-The next GPU milestone is to move event accumulation and active-cell integration kernels into that backend and overlap CPU↔GPU transfers with neural computation.
+The default birth profile is currently:
+
+- 100,000 cells;
+- 32 active-dendrite compartments per cell;
+- 100,000,000 packed synapses;
+- sparse/event-driven execution;
+- 16 GB RAM target;
+- RX 7600 8 GB planned as the hot-ensemble accelerator;
+- SSD for cold structures and checkpoints.
 
 ## Important non-goals
 
-- no Transformer hidden behind the text interface;
-- no pretrained LLM used as Shisei's language output;
-- no frozen train/inference split;
-- no symbolic `emotion = happy` state machine pretending to be consciousness;
-- no external memory database pretending to be autobiographical memory.
+- no pretrained LLM decoder;
+- no prompt→answer training API;
+- no token/word/whitespace segmentation rule;
+- no age injected into Shisei's self-model;
+- no symbolic `emotion = happy` state machine;
+- no external vector database pretending to be autobiographical memory;
+- no rollback because a creator dislikes a normal opinion or personality trait.
 
 See `docs/ARCHITECTURE.md` and `docs/DEVELOPMENT_PROTOCOL.md`.
