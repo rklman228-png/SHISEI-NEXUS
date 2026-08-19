@@ -5,13 +5,13 @@
 
 namespace shisei {
 
-std::vector<std::uint32_t> MemorySystem::canonicalize(std::span<const std::uint32_t> values, std::size_t limit) {
+std::vector<std::uint32_t> MemorySystem::canonicalize(std::span<const std::uint32_t> values,
+                                                       std::size_t limit) {
     std::vector<std::uint32_t> out(values.begin(), values.end());
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
     if (out.size() <= limit) return out;
 
-    // Deterministic even sampling preserves the whole trace instead of keeping only its beginning.
     std::vector<std::uint32_t> sampled;
     sampled.reserve(limit);
     const double stride = static_cast<double>(out.size()) / static_cast<double>(limit);
@@ -22,7 +22,39 @@ std::vector<std::uint32_t> MemorySystem::canonicalize(std::span<const std::uint3
     return sampled;
 }
 
-float MemorySystem::overlap(std::span<const std::uint32_t> a, std::span<const std::uint32_t> b) noexcept {
+std::vector<TimedEngramNode> MemorySystem::compress_trace(std::vector<TimedEngramNode> trace,
+                                                           std::size_t limit) {
+    if (trace.size() <= limit) return trace;
+    std::vector<TimedEngramNode> sampled;
+    sampled.reserve(limit);
+    const double stride = static_cast<double>(trace.size()) / static_cast<double>(limit);
+    for (std::size_t i = 0; i < limit; ++i) {
+        const auto idx = std::min(trace.size() - 1, static_cast<std::size_t>(i * stride));
+        sampled.push_back(trace[idx]);
+    }
+    return sampled;
+}
+
+std::vector<TimedEngramNode> MemorySystem::build_trace(
+    std::span<const std::uint32_t> neurons,
+    std::span<const std::uint16_t> offsets,
+    std::uint16_t base_offset,
+    std::size_t limit) {
+    std::vector<TimedEngramNode> trace;
+    trace.reserve(neurons.size());
+    const bool timed = offsets.size() == neurons.size();
+    for (std::size_t i = 0; i < neurons.size(); ++i) {
+        const auto local = timed ? offsets[i] : 0U;
+        const auto absolute = std::min<std::uint32_t>(
+            std::numeric_limits<std::uint16_t>::max(),
+            static_cast<std::uint32_t>(base_offset) + local);
+        trace.push_back(TimedEngramNode{neurons[i], static_cast<std::uint16_t>(absolute)});
+    }
+    return compress_trace(std::move(trace), limit);
+}
+
+float MemorySystem::overlap(std::span<const std::uint32_t> a,
+                            std::span<const std::uint32_t> b) noexcept {
     if (a.empty() || b.empty()) return 0.0F;
     std::size_t i = 0, j = 0, common = 0;
     while (i < a.size() && j < b.size()) {
@@ -30,7 +62,6 @@ float MemorySystem::overlap(std::span<const std::uint32_t> a, std::span<const st
         else if (a[i] < b[j]) ++i;
         else ++j;
     }
-    // Sørensen-Dice: repeated partial cues can recall a larger original episode.
     return static_cast<float>(2.0 * static_cast<double>(common) /
                               static_cast<double>(a.size() + b.size()));
 }
@@ -40,30 +71,38 @@ float MemorySystem::retention_score(const Episode& e, std::uint64_t now_ms) noex
     const double age_days = static_cast<double>(now_ms - anchor) / 86'400'000.0;
     const double repetition = 1.0 + std::log1p(static_cast<double>(e.recalls));
     const double salience = 0.20 + static_cast<double>(std::clamp(e.salience, 0.0F, 1.0F));
-    const double half_life_days = 1.5 + 18.0 * repetition * salience * std::max(0.25, static_cast<double>(e.strength));
+    const double half_life_days = 1.5 + 18.0 * repetition * salience *
+                                  std::max(0.25, static_cast<double>(e.strength));
     return static_cast<float>(e.strength * std::exp2(-age_days / half_life_days));
 }
 
 void MemorySystem::record(std::uint64_t now_ms,
+                          std::span<const std::uint32_t> cue,
+                          std::span<const std::uint32_t> engram,
+                          float salience) {
+    record(now_ms, now_ms, cue, engram, {}, salience);
+}
+
+void MemorySystem::record(std::uint64_t now_ms,
+                          std::uint64_t event_start_ms,
                           std::span<const std::uint32_t> cue_values,
                           std::span<const std::uint32_t> engram_values,
+                          std::span<const std::uint16_t> offsets_ms,
                           float salience) {
     auto cue = canonicalize(cue_values, max_engram_);
     auto engram = canonicalize(engram_values, max_engram_);
     if (cue.empty() && engram.empty()) return;
+    if (event_start_ms > now_ms) event_start_ms = now_ms;
 
-    // Human-like episodic memory needs an event boundary, not one database row
-    // per sensory function call. Nearby events therefore remain in one scene.
-    // The first cue is kept as the scene anchor while later activity is folded
-    // into its engram. The limits stop a chain of small gaps from becoming one
-    // endless episode.
     constexpr std::uint64_t kSceneGapMs = 300;
     constexpr std::uint64_t kSceneSpanMs = 900;
+    const auto trace_limit = static_cast<std::size_t>(max_engram_) * 2U;
+
     if (!episodes_.empty()) {
         auto& recent = episodes_.back();
-        const bool ordered = now_ms >= recent.last_recalled_ms && now_ms >= recent.born_ms;
-        const auto gap = ordered ? now_ms - recent.last_recalled_ms : kSceneGapMs + 1U;
-        const auto span = ordered ? now_ms - recent.born_ms : kSceneSpanMs + 1U;
+        const bool ordered = event_start_ms >= recent.ended_ms && event_start_ms >= recent.born_ms;
+        const auto gap = ordered ? event_start_ms - recent.ended_ms : kSceneGapMs + 1U;
+        const auto span = ordered ? event_start_ms - recent.born_ms : kSceneSpanMs + 1U;
         if (gap <= kSceneGapMs && span <= kSceneSpanMs) {
             if (recent.cue.empty()) recent.cue = cue;
 
@@ -73,16 +112,19 @@ void MemorySystem::record(std::uint64_t now_ms,
             merged.insert(merged.end(), engram.begin(), engram.end());
             recent.engram = canonicalize(merged, max_engram_);
 
+            const auto base = static_cast<std::uint16_t>(std::min<std::uint64_t>(
+                std::numeric_limits<std::uint16_t>::max(), event_start_ms - recent.born_ms));
+            auto later = build_trace(engram_values, offsets_ms, base, trace_limit);
+            recent.trace.insert(recent.trace.end(), later.begin(), later.end());
+            recent.trace = compress_trace(std::move(recent.trace), trace_limit);
+
+            recent.ended_ms = std::max(recent.ended_ms, now_ms);
             recent.strength = std::min(8.0F, recent.strength + 0.06F);
             recent.salience = std::max(recent.salience, std::clamp(salience, 0.0F, 1.0F));
-            recent.last_recalled_ms = now_ms;
             return;
         }
     }
 
-    // A similar older event can strengthen a reusable memory trace, but it no
-    // longer erases the fact that a new episode happened. Spaced repetitions
-    // remain separate pieces of biography.
     Episode* best = nullptr;
     float best_similarity = 0.0F;
     const std::size_t scan = std::min<std::size_t>(episodes_.size(), 2048);
@@ -96,6 +138,17 @@ void MemorySystem::record(std::uint64_t now_ms,
         best->salience = std::max(best->salience, std::clamp(salience, 0.0F, 1.0F));
     }
 
+    Episode fresh;
+    fresh.born_ms = event_start_ms;
+    fresh.ended_ms = now_ms;
+    fresh.last_recalled_ms = now_ms;
+    fresh.strength = 1.0F;
+    fresh.salience = std::clamp(salience, 0.0F, 1.0F);
+    fresh.recalls = 0;
+    fresh.cue = std::move(cue);
+    fresh.engram = std::move(engram);
+    fresh.trace = build_trace(engram_values, offsets_ms, 0U, trace_limit);
+
     if (episodes_.size() >= max_episodes_) {
         auto weakest = episodes_.begin();
         float weakest_score = std::numeric_limits<float>::max();
@@ -103,13 +156,11 @@ void MemorySystem::record(std::uint64_t now_ms,
             const float score = retention_score(*it, now_ms);
             if (score < weakest_score) { weakest_score = score; weakest = it; }
         }
-        *weakest = Episode{now_ms, now_ms, 1.0F, std::clamp(salience, 0.0F, 1.0F), 0,
-                           std::move(cue), std::move(engram)};
+        *weakest = std::move(fresh);
         return;
     }
 
-    episodes_.push_back(Episode{now_ms, now_ms, 1.0F, std::clamp(salience, 0.0F, 1.0F), 0,
-                                std::move(cue), std::move(engram)});
+    episodes_.push_back(std::move(fresh));
 }
 
 Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t> cue_values) {
@@ -120,10 +171,6 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
     for (auto& e : episodes_) {
         const float sim = overlap(cue, e.cue);
         if (sim < 0.10F) continue;
-
-        // Episodic recall has a recency effect in addition to long-term
-        // retention. born_ms is used deliberately: repeatedly recalling an old
-        // episode must not make it masquerade as a newly lived scene.
         const auto age_ms = now_ms >= e.born_ms ? now_ms - e.born_ms : 0ULL;
         const float recent = 1.0F + 0.90F * std::exp(-static_cast<float>(age_ms) / 5000.0F);
         const float retained = std::clamp(retention_score(e, now_ms), 0.0F, 1.50F);
@@ -141,7 +188,8 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
     return {best, best_score};
 }
 
-std::vector<const Episode*> MemorySystem::replay_batch(std::uint64_t now_ms, std::size_t count) const {
+std::vector<const Episode*> MemorySystem::replay_batch(std::uint64_t now_ms,
+                                                        std::size_t count) const {
     std::vector<const Episode*> out;
     if (episodes_.empty() || count == 0) return out;
     std::vector<std::size_t> order(episodes_.size());
@@ -160,10 +208,9 @@ std::vector<const Episode*> MemorySystem::replay_batch(std::uint64_t now_ms, std
 }
 
 void MemorySystem::decay_and_forget(std::uint64_t now_ms) {
-    // Only genuinely weak, old traces disappear. Strong/rehearsed memories survive for a long time.
     episodes_.erase(std::remove_if(episodes_.begin(), episodes_.end(), [&](const Episode& e) {
         const auto age = now_ms - e.born_ms;
-        if (age < 86'400'000ULL) return false; // never erase a fresh episode during its first subjective day
+        if (age < 86'400'000ULL) return false;
         return retention_score(e, now_ms) < 0.035F && e.salience < 0.70F;
     }), episodes_.end());
 }
