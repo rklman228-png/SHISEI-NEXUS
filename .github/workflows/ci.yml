@@ -110,13 +110,28 @@ jobs:
           bytes=$(stat -c%s /tmp/shisei.chk)
           echo "migrated_checkpoint_bytes=$bytes"
           test "$bytes" -lt 94371840
+          cp /tmp/shisei.chk /tmp/familiar-a.chk
+          cp /tmp/shisei.chk /tmp/neutral.chk
+          cp /tmp/shisei.chk /tmp/familiar-b.chk
 
-      - name: Reload v9 and probe familiar presence without speech
+      - name: Compare familiar and neutral context from identical v9 state
         shell: bash
         run: |
           set -euo pipefail
-          printf 'PRESENCE\nWAIT\t300\nWAIT\t600\n' > /tmp/probe.tsv
-          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/probe.tsv | tee /tmp/presence.log
+          printf 'PRESENCE\nWAIT\t300\nWAIT\t600\n' > /tmp/familiar.tsv
+          printf 'SENSE\t0xC01D5EED\nWAIT\t300\nWAIT\t600\n' > /tmp/neutral.tsv
+
+          echo '=== familiar A ==='
+          ./build/shisei_nursery --session /tmp/familiar-a.chk /tmp/familiar.tsv | tee /tmp/familiar-a.log
+          echo '=== neutral control ==='
+          ./build/shisei_nursery --session /tmp/neutral.chk /tmp/neutral.tsv | tee /tmp/neutral.log
+          echo '=== familiar B ==='
+          ./build/shisei_nursery --session /tmp/familiar-b.chk /tmp/familiar.tsv | tee /tmp/familiar-b.log
+
+          echo '=== outputs only ==='
+          grep '^Shisei:' /tmp/familiar-a.log || true
+          grep '^Shisei:' /tmp/neutral.log || true
+          grep '^Shisei:' /tmp/familiar-b.log || true
 
   canonical-life-motor-probe:
     if: github.event_name == 'pull_request' && github.head_ref == 'life-motor-probe-v112'
