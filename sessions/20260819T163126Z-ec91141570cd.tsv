@@ -1,0 +1,6 @@
+# Free developmental vocal exploration after v1.2. Caregiver is present but supplies no speech, target response, correctness signal or reward. Shisei explores her own motor repertoire and hears the consequences, then sleeps.
+PRESENCE
+WAIT	300000
+SLEEP	15000
+PRESENCE
+WAIT	1000
