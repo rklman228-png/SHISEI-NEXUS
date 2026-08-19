@@ -10,8 +10,8 @@
 namespace shisei {
 namespace {
 
-constexpr std::array<char, 8> kMagic{'S','H','I','S','E','I','0','7'};
-constexpr std::uint32_t kVersion = 7;
+constexpr std::array<char, 8> kMagic{'S','H','I','S','E','I','0','8'};
+constexpr std::uint32_t kVersion = 8;
 
 template <class T>
 void wp(std::ostream& o, const T& v) {
@@ -165,6 +165,13 @@ BrainStats rstats(std::istream& i) {
     return s;
 }
 
+void validate_packed_synapse(const PackedSynapse& syn, const BrainConfig& c) {
+    if (syn.target >= c.neurons || syn.delay_ms == 0 || syn.delay_ms > c.max_delay_ms ||
+        syn.compartment() >= c.dendrites_per_neuron) {
+        throw std::runtime_error("bad delta synapse");
+    }
+}
+
 } // namespace
 
 void Brain::save_checkpoint(const std::filesystem::path& path) const {
@@ -188,8 +195,16 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     wp(o, coactivity_count_);
     wp(o, next_association_ms_);
 
-    wv(o, network_.offsets());
-    wv(o, network_.edges());
+    // The deterministic 100M-edge baseline is not written. Only edges that
+    // diverged through experience are persisted.
+    wp(o, static_cast<std::uint64_t>(dirty_edges_.size()));
+    const auto& edges = network_.edges();
+    for (const auto index : dirty_edges_) {
+        if (index >= edges.size()) throw std::runtime_error("dirty edge index invalid");
+        wp(o, index);
+        wp(o, edges[static_cast<std::size_t>(index)]);
+    }
+
     wv(o, soma_v_);
     wv(o, adaptation_);
     wv(o, calcium_);
@@ -270,7 +285,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
 
     std::array<char, 8> magic{};
     i.read(magic.data(), static_cast<std::streamsize>(magic.size()));
-    if (!i || magic != kMagic) throw std::runtime_error("not a Shisei v7 checkpoint");
+    if (!i || magic != kMagic) throw std::runtime_error("not a Shisei v8 checkpoint");
     if (rp<std::uint32_t>(i) != kVersion) throw std::runtime_error("unsupported checkpoint version");
 
     const auto c = rc(i);
@@ -291,8 +306,18 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     const auto d64 = n64 * c.dendrites_per_neuron;
     const auto e64 = c.synapse_count();
 
-    auto offsets = rv<std::uint64_t>(i, n64 + 1U, n64 + 1U);
-    auto edges = rv<PackedSynapse>(i, e64, e64);
+    const auto dirty_count = rp<std::uint64_t>(i);
+    if (dirty_count > e64) throw std::runtime_error("too many delta synapses");
+    std::vector<std::pair<std::uint64_t, PackedSynapse>> deltas;
+    deltas.reserve(static_cast<std::size_t>(dirty_count));
+    for (std::uint64_t x = 0; x < dirty_count; ++x) {
+        const auto index = rp<std::uint64_t>(i);
+        const auto syn = rp<PackedSynapse>(i);
+        if (index >= e64) throw std::runtime_error("bad delta edge index");
+        validate_packed_synapse(syn, c);
+        deltas.emplace_back(index, syn);
+    }
+
     auto soma = rv<float>(i, n64, n64);
     auto adapt = rv<float>(i, n64, n64);
     auto calcium = rv<float>(i, n64, n64);
@@ -347,7 +372,9 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
             e.edge_index = rp<std::uint64_t>(i);
             e.amplitude = rp<float>(i);
             e.compartment = rp<std::uint8_t>(i);
-            if (e.target >= c.neurons || e.edge_index >= e64) throw std::runtime_error("bad event");
+            if (e.target >= c.neurons || e.edge_index >= e64 || e.compartment >= c.dendrites_per_neuron) {
+                throw std::runtime_error("bad event");
+            }
         }
     }
 
@@ -381,8 +408,23 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
         eps.push_back(std::move(e));
     }
 
+    // Rebuild the exact deterministic birth graph from the persisted seed, then
+    // overlay only synapses changed by Shisei's experience.
     cfg_ = c;
-    network_.restore(cfg_, std::move(offsets), std::move(edges));
+    network_.initialize(cfg_);
+    dirty_edge_bits_.assign((network_.edges().size() + 7U) / 8U, 0);
+    dirty_edges_.clear();
+    auto& rebuilt_edges = network_.edges_mut();
+    for (const auto& [index, syn] : deltas) {
+        rebuilt_edges[static_cast<std::size_t>(index)] = syn;
+        const auto byte = static_cast<std::size_t>(index >> 3U);
+        const auto mask = static_cast<std::uint8_t>(1U << (index & 7U));
+        if ((dirty_edge_bits_[byte] & mask) == 0) {
+            dirty_edge_bits_[byte] |= mask;
+            dirty_edges_.push_back(index);
+        }
+    }
+
     clock_.restore(t);
     clock_.set_training_speed(speed);
     queue_ = EventQueue(static_cast<std::uint32_t>(sn));
