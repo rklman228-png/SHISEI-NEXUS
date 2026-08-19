@@ -1,10 +1,8 @@
-# Chosen after observing the canonical quiet-calibration log: Shisei repeatedly produced the printable micro-vocalization I. Caregiver mirrors only that self-produced signal; no expected reply is supplied.
+# One-turn latency probe after Shisei emitted I in the previous canonical response window. No target response or reward is supplied.
 SAY	I
-WAIT	20000
-SAY	I
-WAIT	20000
-SAY	I
-WAIT	40000
-SLEEP	15000
-PRESENCE
-WAIT	30000
+WAIT	200
+WAIT	400
+WAIT	800
+WAIT	1600
+WAIT	3200
+SLEEP	5000
