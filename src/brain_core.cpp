@@ -3,18 +3,27 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace shisei {
 
 Brain::Brain(BrainConfig cfg)
     : cfg_(cfg),
       queue_(static_cast<std::uint32_t>(cfg.max_delay_ms) + 2U),
-      text_(0, std::min(cfg.sensory_neurons, cfg.neurons)),
+      text_(0, std::min({cfg.text_sensory_neurons, cfg.sensory_neurons, cfg.neurons})),
       tiers_(std::max<std::uint32_t>(1, (cfg.neurons + 255U) / 256U)),
       memory_(cfg.memory_max_episodes, cfg.memory_engram_neurons),
       maintenance_rng_(cfg.seed ^ 0x534C454550ULL) {}
 
 void Brain::initialize() {
+    if (cfg_.text_sensory_neurons > cfg_.sensory_neurons ||
+        cfg_.sensory_neurons > cfg_.neurons ||
+        cfg_.motor_neurons > cfg_.neurons ||
+        cfg_.coactivity_window_ms == 0 ||
+        cfg_.association_period_ms == 0) {
+        throw std::invalid_argument("invalid Shisei brain configuration");
+    }
+
     network_.initialize(cfg_);
     soma_v_.assign(cfg_.neurons, -65.0F);
     adaptation_.assign(cfg_.neurons, 0.0F);
@@ -25,24 +34,32 @@ void Brain::initialize() {
     recent_inputs_.assign(static_cast<std::size_t>(cfg_.neurons) * kRecentSlots, {});
     recent_head_.assign(cfg_.neurons, 0);
     experience_stamp_.assign(cfg_.neurons, 0);
-    teacher_clamped_neurons_.assign(cfg_.neurons, 0);
-    sequence_context_neurons_.assign(cfg_.neurons, 0);
+
     active_.clear();
     experience_spikes_.clear();
     queue_.clear();
     memory_.clear();
+
+    coactivity_.assign(std::max<std::uint16_t>(1U, cfg_.coactivity_capacity), {});
+    coactivity_head_ = 0;
+    coactivity_count_ = 0;
+    next_association_ms_ = cfg_.association_period_ms;
+
     motor_votes_.fill(0);
-    motor_armed_.fill(true);
-    motor_last_channel_emit_ms_.fill(0);
     motor_channel_suppress_until_ms_.fill(0);
     motor_channel_command_until_ms_.fill(0);
     motor_output_.clear();
-    motor_teacher_forcing_ = false;
     next_motor_decode_ms_ = 0;
     motor_suppress_until_ms_ = 0;
     last_motor_emit_ms_ = 0;
     last_motor_byte_ = 0;
     have_last_motor_byte_ = false;
+
+    stamp_ = 1;
+    experience_epoch_ = 1;
+    recording_experience_ = false;
+    sleeping_ = false;
+    modulator_ = 0.0F;
     stats_ = {};
 }
 
@@ -85,13 +102,14 @@ void Brain::record_recent_input(std::uint32_t target, std::uint64_t edge_index) 
 void Brain::apply_due_events() {
     auto events = queue_.take(clock_.now_ms());
     stats_.total_synaptic_events += events.size();
+
     for (const auto& ev : events) {
         if (ev.target >= cfg_.neurons) continue;
 
-        // A text motor action requires fresh strong premotor drive. Random
-        // recurrent residue inside the actuator is not itself a command.
+        // The text actuator only accepts a fresh cortical command. Residual
+        // motor spikes alone cannot repeatedly print a byte.
         const auto mbegin = motor_begin();
-        if (ev.target >= mbegin && ev.amplitude >= 0.50F && cfg_.fanout != 0) {
+        if (!sleeping_ && ev.target >= mbegin && ev.amplitude >= 0.45F && cfg_.fanout != 0) {
             const auto source = static_cast<std::uint32_t>(ev.edge_index / cfg_.fanout);
             if (source < mbegin) {
                 const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
@@ -100,7 +118,7 @@ void Brain::apply_due_events() {
                     ? (relative & 0xFFU)
                     : std::min<std::uint32_t>(255U, (relative * 256U) / count);
                 if (clock_.now_ms() >= motor_channel_suppress_until_ms_[byte]) {
-                    motor_channel_command_until_ms_[byte] = clock_.now_ms() + 18U;
+                    motor_channel_command_until_ms_[byte] = clock_.now_ms() + 20U;
                 }
             }
         }
@@ -117,6 +135,7 @@ void Brain::potentiate_recent_inputs(std::uint32_t neuron) {
     auto& edges = network_.edges_mut();
     const auto now = static_cast<std::uint32_t>(clock_.now_ms());
     const auto base = static_cast<std::size_t>(neuron) * kRecentSlots;
+
     for (std::uint32_t i = 0; i < kRecentSlots; ++i) {
         const auto& r = recent_inputs_[base + i];
         const auto age = now - r.time_ms_lo;
@@ -129,41 +148,42 @@ void Brain::potentiate_recent_inputs(std::uint32_t neuron) {
     }
 }
 
+void Brain::record_coactivity(std::uint32_t neuron) {
+    if (coactivity_.empty()) return;
+    coactivity_[coactivity_head_] = CoactivityTrace{
+        neuron,
+        static_cast<std::uint32_t>(clock_.now_ms())
+    };
+    coactivity_head_ = (coactivity_head_ + 1U) % static_cast<std::uint32_t>(coactivity_.size());
+    coactivity_count_ = std::min<std::uint32_t>(
+        coactivity_count_ + 1U,
+        static_cast<std::uint32_t>(coactivity_.size()));
+}
+
 void Brain::emit_spike(std::uint32_t neuron) {
     ++stats_.total_spikes;
     potentiate_recent_inputs(neuron);
+    record_coactivity(neuron);
     observe_motor_spike(neuron);
     last_spike_ms_[neuron] = static_cast<std::uint32_t>(clock_.now_ms());
 
-    // Slow calcium trace is also a short-lived excitability trace. It is not a
-    // symbolic "thought"; it only makes a recently active ensemble easier to reactivate.
-    const bool sequence_context =
-        neuron < sequence_context_neurons_.size() && sequence_context_neurons_[neuron] != 0;
-    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + (sequence_context ? 0.045F : 0.18F));
-    adaptation_[neuron] += sequence_context ? 3.8F : 1.4F;
+    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + 0.18F);
+    adaptation_[neuron] += 1.4F;
 
     if (recording_experience_ && experience_stamp_[neuron] != experience_epoch_) {
         experience_stamp_[neuron] = experience_epoch_;
         experience_spikes_.push_back(neuron);
     }
 
-    // During guided imitation the motor cortex is clamped: the forced motor
-    // act is experienced and plasticity can update incoming synapses, but its
-    // outgoing sequence is not allowed to auto-run underneath the teacher.
-    // Autonomous propagation is restored immediately outside teacher forcing.
-    if (motor_teacher_forcing_ &&
-        (neuron >= motor_begin() ||
-         (neuron < teacher_clamped_neurons_.size() && teacher_clamped_neurons_[neuron] != 0))) {
-        return;
-    }
-
     const auto begin = network_.edge_begin(neuron);
     const auto end = network_.edge_end(neuron);
     auto& edges = network_.edges_mut();
     const auto now = static_cast<std::uint32_t>(clock_.now_ms());
+
     for (std::uint64_t idx = begin; idx < end; ++idx) {
         auto& syn = edges[static_cast<std::size_t>(idx)];
         if (syn.dormant()) continue;
+
         if (syn.plastic() && syn.target < last_spike_ms_.size()) {
             const auto last_post = last_spike_ms_[syn.target];
             if (last_post != std::numeric_limits<std::uint32_t>::max()) {
@@ -175,12 +195,103 @@ void Brain::emit_spike(std::uint32_t neuron) {
             }
         }
 
-        SynapticEvent ev;
-        ev.target = syn.target;
-        ev.edge_index = idx;
-        ev.amplitude = syn.weight();
-        ev.compartment = syn.compartment();
-        queue_.schedule(clock_.now_ms(), syn.delay_ms, ev);
+        queue_.schedule(clock_.now_ms(), syn.delay_ms, SynapticEvent{
+            syn.target,
+            idx,
+            syn.weight(),
+            syn.compartment()
+        });
+    }
+}
+
+bool Brain::associate_temporal_pair(std::uint32_t source,
+                                    std::uint32_t target,
+                                    std::uint32_t delay_ms,
+                                    float gain) {
+    if (source >= cfg_.neurons || target >= cfg_.neurons || source == target) return false;
+
+    auto& edges = network_.edges_mut();
+    const auto begin = network_.edge_begin(source);
+    const auto end = network_.edge_end(source);
+    if (begin >= end || edges[static_cast<std::size_t>(begin)].inhibitory()) return false;
+
+    for (std::uint64_t idx = begin; idx < end; ++idx) {
+        auto& syn = edges[static_cast<std::size_t>(idx)];
+        if (syn.target == target && syn.plastic() && !syn.dormant()) {
+            syn.add_weight(0.0035F * gain);
+            return true;
+        }
+    }
+
+    // Structural growth is conservative: only dormant or genuinely weak
+    // plastic axons are reused. No semantic target is supplied; the target is
+    // simply another neuron that fired nearby in time.
+    std::uint64_t candidate = end;
+    float weakest = std::numeric_limits<float>::max();
+    const auto span = end - begin;
+    const auto samples = std::min<std::uint64_t>(16U, span);
+    for (std::uint64_t k = 0; k < samples; ++k) {
+        const auto idx = begin + (maintenance_rng_.next() % span);
+        const auto& syn = edges[static_cast<std::size_t>(idx)];
+        if (!syn.plastic()) continue;
+        if (syn.dormant()) {
+            candidate = idx;
+            break;
+        }
+        const float w = std::abs(syn.weight());
+        if (w < weakest) {
+            weakest = w;
+            candidate = idx;
+        }
+    }
+
+    if (candidate == end) return false;
+    auto& syn = edges[static_cast<std::size_t>(candidate)];
+    if (!syn.dormant() && std::abs(syn.weight()) > 0.115F) return false;
+
+    syn.target = target;
+    syn.weight_q = static_cast<std::int16_t>(
+        std::clamp<int>(static_cast<int>((0.085F + 0.030F * gain) * 4096.0F), 1, 32767));
+    syn.delay_ms = static_cast<std::uint8_t>(
+        std::clamp<std::uint32_t>(delay_ms, 1U, cfg_.max_delay_ms));
+    syn.meta = static_cast<std::uint8_t>((syn.meta & PackedSynapse::kCompartmentMask) |
+                                         PackedSynapse::kPlastic);
+    syn.set_dormant(false);
+    return true;
+}
+
+void Brain::structural_association_pass() {
+    if (sleeping_ || coactivity_count_ < 2 || coactivity_.empty()) return;
+
+    const auto now = static_cast<std::uint32_t>(clock_.now_ms());
+    const auto cap = static_cast<std::uint32_t>(coactivity_.size());
+    const auto oldest = (coactivity_head_ + cap - coactivity_count_) % cap;
+    const float gain = 1.0F + 0.5F * std::max(0.0F, modulator_);
+
+    for (std::uint32_t sample = 0; sample < cfg_.association_samples_per_pass; ++sample) {
+        const auto ia = static_cast<std::uint32_t>(maintenance_rng_.next() % coactivity_count_);
+        const auto ib = static_cast<std::uint32_t>(maintenance_rng_.next() % coactivity_count_);
+        if (ia == ib) continue;
+
+        auto a = coactivity_[(oldest + ia) % cap];
+        auto b = coactivity_[(oldest + ib) % cap];
+        if (a.time_ms_lo > b.time_ms_lo) std::swap(a, b);
+        const auto age = now - b.time_ms_lo;
+        const auto dt = b.time_ms_lo - a.time_ms_lo;
+        if (age > cfg_.coactivity_window_ms || dt > cfg_.coactivity_window_ms) continue;
+
+        if (associate_temporal_pair(a.neuron, b.neuron, std::max<std::uint32_t>(1U, dt), gain)) {
+            ++stats_.temporal_associations;
+        }
+
+        // Very near-synchronous activity can grow a weak reverse link too. This
+        // is generic correlation learning and lets self-generated motor actions
+        // acquire inverse sensory associations through their own reafference.
+        if (dt <= 12U && (maintenance_rng_.next() & 3ULL) == 0ULL) {
+            if (associate_temporal_pair(b.neuron, a.neuron, std::max<std::uint32_t>(1U, dt), gain * 0.65F)) {
+                ++stats_.temporal_associations;
+            }
+        }
     }
 }
 
@@ -198,8 +309,6 @@ void Brain::update_active_neurons() {
 
     for (const auto neuron : current) {
         const auto base = static_cast<std::size_t>(neuron) * cfg_.dendrites_per_neuron;
-        const bool sequence_context =
-            neuron < sequence_context_neurons_.size() && sequence_context_neurons_[neuron] != 0;
         float dendritic_drive = 0.0F;
         bool branch_spike = false;
 
@@ -216,12 +325,9 @@ void Brain::update_active_neurons() {
         }
 
         adaptation_[neuron] *= sleeping_ ? 0.975F : 0.985F;
-        calcium_[neuron] *= sleeping_ ? 0.992F : (sequence_context ? 0.985F : 0.9988F);
+        calcium_[neuron] *= sleeping_ ? 0.992F : 0.9988F;
 
-        // Sparse reverberation: recently active cells get a tiny phase-shifted
-        // dendritic nudge. When too much of the network is active, homeostatic
-        // gating suppresses it to avoid a global seizure-like attractor.
-        if (!sleeping_ && !sequence_context && !population_busy && calcium_[neuron] > 0.06F &&
+        if (!sleeping_ && !population_busy && calcium_[neuron] > 0.06F &&
             ((clock_.now_ms() + neuron) % 11U) == 0U) {
             const auto branch = static_cast<std::uint16_t>(
                 (neuron + static_cast<std::uint32_t>(clock_.now_ms() / 11U)) %
@@ -230,31 +336,18 @@ void Brain::update_active_neurons() {
         }
 
         const float leak = (-65.0F - soma_v_[neuron]) * (sleeping_ ? 0.060F : 0.045F);
-        const float working_bias = (sleeping_ || sequence_context)
-            ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
+        const float working_bias = sleeping_ ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
         soma_v_[neuron] += leak + dendritic_drive + (branch_spike ? 2.0F : 0.0F) +
                            working_bias - adaptation_[neuron] * 0.035F;
 
         const float dynamic_threshold = -50.0F + calcium_[neuron] * 0.8F;
-        bool sequence_refractory = false;
-        if (sequence_context && last_spike_ms_[neuron] != std::numeric_limits<std::uint32_t>::max()) {
-            const auto age = static_cast<std::uint32_t>(clock_.now_ms()) - last_spike_ms_[neuron];
-            sequence_refractory = age < 80U;
-        }
-        if (sequence_refractory) {
-            // Do not let one premotor command fire twice from the same packet.
-            // Residual dendritic energy is actively discharged during refractory.
-            soma_v_[neuron] = std::min(soma_v_[neuron], -68.0F);
-            for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron; ++b) {
-                dendrite_v_[base + b] *= 0.45F;
-            }
-        } else if (soma_v_[neuron] >= dynamic_threshold) {
+        if (soma_v_[neuron] >= dynamic_threshold) {
             soma_v_[neuron] = -68.0F;
             emit_spike(neuron);
         }
 
         bool still_active = std::abs(soma_v_[neuron] + 65.0F) > 0.05F ||
-                            (!sleeping_ && !sequence_context && calcium_[neuron] > 0.015F);
+                            (!sleeping_ && calcium_[neuron] > 0.015F);
         for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron && !still_active; ++b) {
             still_active = std::abs(dendrite_v_[base + b]) > 0.01F;
         }
@@ -267,7 +360,13 @@ void Brain::update_active_neurons() {
 void Brain::tick() {
     apply_due_events();
     update_active_neurons();
+    maybe_motor_explore();
     decode_motor_window();
+
+    if (clock_.now_ms() >= next_association_ms_) {
+        structural_association_pass();
+        next_association_ms_ = clock_.now_ms() + cfg_.association_period_ms;
+    }
 
     if ((clock_.now_ms() % 100U) == 0U) {
         const auto ensembles = tiers_.states().size();

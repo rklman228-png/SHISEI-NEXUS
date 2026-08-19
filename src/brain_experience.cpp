@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace shisei {
 
@@ -17,7 +16,8 @@ void Brain::replay_episode(const Episode& episode, float amplitude) {
 void Brain::remember_experience(const std::vector<std::uint32_t>& cue) {
     const float salience =
         std::clamp(0.20F + 0.65F * std::abs(modulator_) +
-                       0.15F * std::min(1.0F, static_cast<float>(experience_spikes_.size()) / 256.0F),
+                       0.15F * std::min(1.0F,
+                           static_cast<float>(experience_spikes_.size()) / 256.0F),
                    0.0F, 1.0F);
     memory_.record(clock_.now_ms(), cue, experience_spikes_, salience);
     stats_.episodic_memories = static_cast<std::uint32_t>(memory_.size());
@@ -31,8 +31,32 @@ void Brain::present_text(std::string_view utf8, std::uint32_t frame_ms) {
     text_.for_each_frame(utf8, [&](const std::vector<std::uint32_t>& pattern) {
         cue.insert(cue.end(), pattern.begin(), pattern.end());
         for (const auto n : pattern) stimulate(n, 20.0F);
-        for (std::uint32_t t = 0; t < frame_ms; ++t) tick();
+        for (std::uint32_t t = 0; t < std::max<std::uint32_t>(1U, frame_ms); ++t) tick();
     });
+
+    const auto recalled = memory_.recall(clock_.now_ms(), cue);
+    if (recalled.episode) {
+        replay_episode(*recalled.episode, 3.0F);
+        think(8);
+    }
+
+    remember_experience(cue);
+    recording_experience_ = false;
+}
+
+void Brain::present_sensory_pattern(std::span<const std::uint32_t> sensory_neurons,
+                                    float amplitude,
+                                    std::uint32_t settle_ms) {
+    std::vector<std::uint32_t> cue;
+    cue.reserve(sensory_neurons.size());
+    begin_experience();
+
+    for (const auto n : sensory_neurons) {
+        if (n >= cfg_.sensory_neurons || n >= cfg_.neurons) continue;
+        cue.push_back(n);
+        stimulate(n, amplitude);
+    }
+    think(std::max<std::uint32_t>(1U, settle_ms));
 
     const auto recalled = memory_.recall(clock_.now_ms(), cue);
     if (recalled.episode) {
@@ -72,7 +96,6 @@ void Brain::sleep_maintenance() {
 void Brain::sleep(std::uint32_t subjective_ms) {
     sleeping_ = true;
     recording_experience_ = false;
-    motor_teacher_forcing_ = false;
     motor_votes_.fill(0);
 
     const auto end = clock_.now_ms() + subjective_ms;
@@ -97,7 +120,9 @@ void Brain::sleep(std::uint32_t subjective_ms) {
     }
 
     sleeping_ = false;
+    motor_votes_.fill(0);
     motor_suppress_until_ms_ = clock_.now_ms() + 24U;
+    next_association_ms_ = clock_.now_ms() + cfg_.association_period_ms;
 }
 
 } // namespace shisei

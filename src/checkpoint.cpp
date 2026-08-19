@@ -9,167 +9,426 @@
 
 namespace shisei {
 namespace {
-constexpr std::array<char,8> kMagic{'S','H','I','S','E','I','0','4'};
-constexpr std::uint32_t kVersion = 4;
 
-template<class T> void wp(std::ostream& o,const T& v){
+constexpr std::array<char, 8> kMagic{'S','H','I','S','E','I','0','7'};
+constexpr std::uint32_t kVersion = 7;
+
+template <class T>
+void wp(std::ostream& o, const T& v) {
     static_assert(std::is_trivially_copyable_v<T>);
-    o.write(reinterpret_cast<const char*>(&v),sizeof(T));
-    if(!o) throw std::runtime_error("checkpoint write failed");
+    o.write(reinterpret_cast<const char*>(&v), sizeof(T));
+    if (!o) throw std::runtime_error("checkpoint write failed");
 }
-template<class T> T rp(std::istream& i){
+
+template <class T>
+T rp(std::istream& i) {
     static_assert(std::is_trivially_copyable_v<T>);
-    T v{}; i.read(reinterpret_cast<char*>(&v),sizeof(T));
-    if(!i) throw std::runtime_error("checkpoint read failed");
+    T v{};
+    i.read(reinterpret_cast<char*>(&v), sizeof(T));
+    if (!i) throw std::runtime_error("checkpoint read failed");
     return v;
 }
-template<class T> void wv(std::ostream& o,const std::vector<T>& v){
+
+template <class T>
+void wv(std::ostream& o, const std::vector<T>& v) {
     static_assert(std::is_trivially_copyable_v<T>);
-    wp(o,static_cast<std::uint64_t>(v.size()));
-    if(!v.empty()){
-        o.write(reinterpret_cast<const char*>(v.data()),static_cast<std::streamsize>(v.size()*sizeof(T)));
-        if(!o) throw std::runtime_error("checkpoint vector write failed");
+    wp(o, static_cast<std::uint64_t>(v.size()));
+    if (!v.empty()) {
+        o.write(reinterpret_cast<const char*>(v.data()),
+                static_cast<std::streamsize>(v.size() * sizeof(T)));
+        if (!o) throw std::runtime_error("checkpoint vector write failed");
     }
 }
-template<class T> std::vector<T> rv(std::istream& i,std::uint64_t max,
-                                     std::uint64_t exact=std::numeric_limits<std::uint64_t>::max()){
+
+template <class T>
+std::vector<T> rv(std::istream& i,
+                  std::uint64_t max,
+                  std::uint64_t exact = std::numeric_limits<std::uint64_t>::max()) {
     static_assert(std::is_trivially_copyable_v<T>);
-    const auto n=rp<std::uint64_t>(i);
-    if(n>max || (exact!=std::numeric_limits<std::uint64_t>::max() && n!=exact))
+    const auto n = rp<std::uint64_t>(i);
+    if (n > max || (exact != std::numeric_limits<std::uint64_t>::max() && n != exact)) {
         throw std::runtime_error("checkpoint vector size invalid");
-    if(n>static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+    }
+    if (n > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
         throw std::runtime_error("checkpoint vector too large");
+    }
     std::vector<T> v(static_cast<std::size_t>(n));
-    if(!v.empty()){
-        i.read(reinterpret_cast<char*>(v.data()),static_cast<std::streamsize>(v.size()*sizeof(T)));
-        if(!i) throw std::runtime_error("checkpoint vector read failed");
+    if (!v.empty()) {
+        i.read(reinterpret_cast<char*>(v.data()),
+               static_cast<std::streamsize>(v.size() * sizeof(T)));
+        if (!i) throw std::runtime_error("checkpoint vector read failed");
     }
     return v;
 }
-void ws(std::ostream& o,const std::string& s){
-    wp(o,static_cast<std::uint64_t>(s.size()));
-    if(!s.empty()){ o.write(s.data(),static_cast<std::streamsize>(s.size())); if(!o) throw std::runtime_error("checkpoint string write failed"); }
+
+void ws(std::ostream& o, const std::string& s) {
+    wp(o, static_cast<std::uint64_t>(s.size()));
+    if (!s.empty()) {
+        o.write(s.data(), static_cast<std::streamsize>(s.size()));
+        if (!o) throw std::runtime_error("checkpoint string write failed");
+    }
 }
-std::string rs(std::istream& i,std::uint64_t max){
-    const auto n=rp<std::uint64_t>(i); if(n>max) throw std::runtime_error("checkpoint string too large");
-    std::string s(static_cast<std::size_t>(n),'\0');
-    if(!s.empty()){ i.read(s.data(),static_cast<std::streamsize>(s.size())); if(!i) throw std::runtime_error("checkpoint string read failed"); }
+
+std::string rs(std::istream& i, std::uint64_t max) {
+    const auto n = rp<std::uint64_t>(i);
+    if (n > max) throw std::runtime_error("checkpoint string too large");
+    std::string s(static_cast<std::size_t>(n), '\0');
+    if (!s.empty()) {
+        i.read(s.data(), static_cast<std::streamsize>(s.size()));
+        if (!i) throw std::runtime_error("checkpoint string read failed");
+    }
     return s;
 }
-void wc(std::ostream&o,const BrainConfig&c){
-    wp(o,c.neurons);wp(o,c.fanout);wp(o,c.dendrites_per_neuron);wp(o,c.sensory_neurons);wp(o,c.motor_neurons);
-    wp(o,c.max_delay_ms);wp(o,c.seed);wp(o,c.local_connectivity_percent);wp(o,c.local_radius_neurons);
-    wp(o,c.memory_max_episodes);wp(o,c.memory_engram_neurons);wp(o,c.sleep_replay_batch);
-    wp(o,c.structural_maintenance_samples);wp(o,c.structural_regrowth_attempts);
+
+void wc(std::ostream& o, const BrainConfig& c) {
+    wp(o, c.neurons);
+    wp(o, c.fanout);
+    wp(o, c.dendrites_per_neuron);
+    wp(o, c.sensory_neurons);
+    wp(o, c.text_sensory_neurons);
+    wp(o, c.motor_neurons);
+    wp(o, c.max_delay_ms);
+    wp(o, c.seed);
+    wp(o, c.local_connectivity_percent);
+    wp(o, c.local_radius_neurons);
+    wp(o, c.memory_max_episodes);
+    wp(o, c.memory_engram_neurons);
+    wp(o, c.sleep_replay_batch);
+    wp(o, c.structural_maintenance_samples);
+    wp(o, c.structural_regrowth_attempts);
+    wp(o, c.coactivity_window_ms);
+    wp(o, c.coactivity_capacity);
+    wp(o, c.association_samples_per_pass);
+    wp(o, c.association_period_ms);
+    wp(o, c.motor_exploration_permille);
 }
-BrainConfig rc(std::istream&i){
-    BrainConfig c; c.neurons=rp<std::uint32_t>(i);c.fanout=rp<std::uint32_t>(i);c.dendrites_per_neuron=rp<std::uint16_t>(i);
-    c.sensory_neurons=rp<std::uint32_t>(i);c.motor_neurons=rp<std::uint32_t>(i);c.max_delay_ms=rp<std::uint8_t>(i);
-    c.seed=rp<std::uint64_t>(i);c.local_connectivity_percent=rp<std::uint8_t>(i);c.local_radius_neurons=rp<std::uint32_t>(i);
-    c.memory_max_episodes=rp<std::uint32_t>(i);c.memory_engram_neurons=rp<std::uint16_t>(i);c.sleep_replay_batch=rp<std::uint16_t>(i);
-    c.structural_maintenance_samples=rp<std::uint32_t>(i);c.structural_regrowth_attempts=rp<std::uint32_t>(i);
-    if(c.neurons==0||c.fanout==0||c.dendrites_per_neuron==0||c.dendrites_per_neuron>32||c.max_delay_ms==0||
-       c.local_connectivity_percent>100||c.sensory_neurons>c.neurons||c.motor_neurons>c.neurons)
+
+BrainConfig rc(std::istream& i) {
+    BrainConfig c;
+    c.neurons = rp<std::uint32_t>(i);
+    c.fanout = rp<std::uint32_t>(i);
+    c.dendrites_per_neuron = rp<std::uint16_t>(i);
+    c.sensory_neurons = rp<std::uint32_t>(i);
+    c.text_sensory_neurons = rp<std::uint32_t>(i);
+    c.motor_neurons = rp<std::uint32_t>(i);
+    c.max_delay_ms = rp<std::uint8_t>(i);
+    c.seed = rp<std::uint64_t>(i);
+    c.local_connectivity_percent = rp<std::uint8_t>(i);
+    c.local_radius_neurons = rp<std::uint32_t>(i);
+    c.memory_max_episodes = rp<std::uint32_t>(i);
+    c.memory_engram_neurons = rp<std::uint16_t>(i);
+    c.sleep_replay_batch = rp<std::uint16_t>(i);
+    c.structural_maintenance_samples = rp<std::uint32_t>(i);
+    c.structural_regrowth_attempts = rp<std::uint32_t>(i);
+    c.coactivity_window_ms = rp<std::uint16_t>(i);
+    c.coactivity_capacity = rp<std::uint16_t>(i);
+    c.association_samples_per_pass = rp<std::uint16_t>(i);
+    c.association_period_ms = rp<std::uint16_t>(i);
+    c.motor_exploration_permille = rp<std::uint16_t>(i);
+
+    if (c.neurons == 0 || c.fanout == 0 || c.dendrites_per_neuron == 0 ||
+        c.dendrites_per_neuron > 32 || c.max_delay_ms == 0 ||
+        c.local_connectivity_percent > 100 || c.sensory_neurons > c.neurons ||
+        c.text_sensory_neurons > c.sensory_neurons || c.motor_neurons > c.neurons ||
+        c.coactivity_window_ms == 0 || c.coactivity_capacity == 0 ||
+        c.association_period_ms == 0 || c.motor_exploration_permille > 1000) {
         throw std::runtime_error("checkpoint config invalid");
+    }
     return c;
 }
-void wstats(std::ostream&o,const BrainStats&s){
-    wp(o,s.subjective_ms);wp(o,s.total_spikes);wp(o,s.total_synaptic_events);wp(o,s.memory_replays);
-    wp(o,s.pruned_synapses);wp(o,s.regrown_synapses);wp(o,s.active_neurons);wp(o,s.episodic_memories);
+
+void wstats(std::ostream& o, const BrainStats& s) {
+    wp(o, s.subjective_ms);
+    wp(o, s.total_spikes);
+    wp(o, s.total_synaptic_events);
+    wp(o, s.memory_replays);
+    wp(o, s.pruned_synapses);
+    wp(o, s.regrown_synapses);
+    wp(o, s.temporal_associations);
+    wp(o, s.motor_explorations);
+    wp(o, s.active_neurons);
+    wp(o, s.episodic_memories);
 }
-BrainStats rstats(std::istream&i){
-    BrainStats s; s.subjective_ms=rp<std::uint64_t>(i);s.total_spikes=rp<std::uint64_t>(i);
-    s.total_synaptic_events=rp<std::uint64_t>(i);s.memory_replays=rp<std::uint64_t>(i);
-    s.pruned_synapses=rp<std::uint64_t>(i);s.regrown_synapses=rp<std::uint64_t>(i);
-    s.active_neurons=rp<std::uint32_t>(i);s.episodic_memories=rp<std::uint32_t>(i);return s;
+
+BrainStats rstats(std::istream& i) {
+    BrainStats s;
+    s.subjective_ms = rp<std::uint64_t>(i);
+    s.total_spikes = rp<std::uint64_t>(i);
+    s.total_synaptic_events = rp<std::uint64_t>(i);
+    s.memory_replays = rp<std::uint64_t>(i);
+    s.pruned_synapses = rp<std::uint64_t>(i);
+    s.regrown_synapses = rp<std::uint64_t>(i);
+    s.temporal_associations = rp<std::uint64_t>(i);
+    s.motor_explorations = rp<std::uint64_t>(i);
+    s.active_neurons = rp<std::uint32_t>(i);
+    s.episodic_memories = rp<std::uint32_t>(i);
+    return s;
 }
-}
+
+} // namespace
 
 void Brain::save_checkpoint(const std::filesystem::path& path) const {
-    const auto tmp=path.string()+".tmp";
-    std::ofstream o(tmp,std::ios::binary|std::ios::trunc); if(!o) throw std::runtime_error("cannot open checkpoint temp");
-    o.write(kMagic.data(),static_cast<std::streamsize>(kMagic.size())); wp(o,kVersion); wc(o,cfg_);
-    wp(o,clock_.now_ms());wp(o,clock_.training_speed());wstats(o,stats_);wp(o,stamp_);wp(o,experience_epoch_);
-    wp(o,recording_experience_);wp(o,sleeping_);wp(o,modulator_);wp(o,maintenance_rng_.state());
+    const auto tmp = path.string() + ".tmp";
+    std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+    if (!o) throw std::runtime_error("cannot open checkpoint temp");
 
-    wv(o,network_.offsets());wv(o,network_.edges());wv(o,soma_v_);wv(o,adaptation_);wv(o,calcium_);wv(o,dendrite_v_);
-    wv(o,last_spike_ms_);wv(o,active_);wv(o,active_stamp_);wv(o,recent_head_);wv(o,experience_spikes_);wv(o,experience_stamp_);
-    wv(o,sequence_context_neurons_);
+    o.write(kMagic.data(), static_cast<std::streamsize>(kMagic.size()));
+    wp(o, kVersion);
+    wc(o, cfg_);
+    wp(o, clock_.now_ms());
+    wp(o, clock_.training_speed());
+    wstats(o, stats_);
+    wp(o, stamp_);
+    wp(o, experience_epoch_);
+    wp(o, recording_experience_);
+    wp(o, sleeping_);
+    wp(o, modulator_);
+    wp(o, maintenance_rng_.state());
+    wp(o, coactivity_head_);
+    wp(o, coactivity_count_);
+    wp(o, next_association_ms_);
 
-    wp(o,static_cast<std::uint64_t>(procedural_chunks_.size()));
-    for (const auto& chunk : procedural_chunks_) {
-        wv(o,chunk.cue);wv(o,chunk.entry);wv(o,chunk.tail);wp(o,chunk.strength);wp(o,chunk.rehearsals);
+    wv(o, network_.offsets());
+    wv(o, network_.edges());
+    wv(o, soma_v_);
+    wv(o, adaptation_);
+    wv(o, calcium_);
+    wv(o, dendrite_v_);
+    wv(o, last_spike_ms_);
+    wv(o, active_);
+    wv(o, active_stamp_);
+    wv(o, recent_head_);
+    wv(o, experience_spikes_);
+    wv(o, experience_stamp_);
+    wv(o, coactivity_);
+
+    wp(o, motor_votes_);
+    wp(o, motor_channel_suppress_until_ms_);
+    wp(o, motor_channel_command_until_ms_);
+    ws(o, motor_output_);
+    wp(o, next_motor_decode_ms_);
+    wp(o, motor_suppress_until_ms_);
+    wp(o, last_motor_emit_ms_);
+    wp(o, last_motor_byte_);
+    wp(o, have_last_motor_byte_);
+
+    wp(o, static_cast<std::uint64_t>(recent_inputs_.size()));
+    for (const auto& r : recent_inputs_) {
+        wp(o, r.edge_index);
+        wp(o, r.time_ms_lo);
     }
 
-    wp(o,motor_votes_);wp(o,motor_armed_);wp(o,motor_last_channel_emit_ms_);wp(o,motor_channel_suppress_until_ms_);
-    wp(o,motor_channel_command_until_ms_);ws(o,motor_output_);wp(o,motor_teacher_forcing_);wp(o,next_motor_decode_ms_);
-    wp(o,motor_suppress_until_ms_);wp(o,last_motor_emit_ms_);wp(o,last_motor_byte_);wp(o,have_last_motor_byte_);
-
-    wp(o,static_cast<std::uint64_t>(recent_inputs_.size()));
-    for(const auto&r:recent_inputs_){wp(o,r.edge_index);wp(o,r.time_ms_lo);}
-    const auto& slots=queue_.slots(); wp(o,static_cast<std::uint64_t>(slots.size()));
-    for(const auto&slot:slots){wp(o,static_cast<std::uint64_t>(slot.size()));for(const auto&e:slot){wp(o,e.target);wp(o,e.edge_index);wp(o,e.amplitude);wp(o,e.compartment);}}
-    const auto& heat=tiers_.states();wp(o,static_cast<std::uint64_t>(heat.size()));
-    for(const auto&h:heat){wp(o,h.id);wp(o,h.score);wp(o,static_cast<std::uint8_t>(h.tier));}
-    const auto& eps=memory_.episodes();wp(o,static_cast<std::uint64_t>(eps.size()));
-    for(const auto&e:eps){wp(o,e.born_ms);wp(o,e.last_recalled_ms);wp(o,e.strength);wp(o,e.salience);wp(o,e.recalls);wv(o,e.cue);wv(o,e.engram);}
-    o.flush();if(!o)throw std::runtime_error("checkpoint flush failed");o.close();
-    std::error_code ec;std::filesystem::remove(path,ec);ec.clear();std::filesystem::rename(tmp,path,ec);
-    if(ec){std::filesystem::remove(tmp);throw std::runtime_error("checkpoint rename failed: "+ec.message());}
-}
-
-void Brain::load_checkpoint(const std::filesystem::path& path){
-    std::ifstream i(path,std::ios::binary);if(!i)throw std::runtime_error("cannot open checkpoint");
-    std::array<char,8> magic{};i.read(magic.data(),static_cast<std::streamsize>(magic.size()));
-    if(!i||magic!=kMagic)throw std::runtime_error("not a Shisei v4 checkpoint");
-    if(rp<std::uint32_t>(i)!=kVersion)throw std::runtime_error("unsupported checkpoint version");
-    const auto c=rc(i);const auto t=rp<std::uint64_t>(i);const auto speed=rp<double>(i);const auto st=rstats(i);
-    const auto stamp=rp<std::uint32_t>(i);const auto exp_epoch=rp<std::uint32_t>(i);const auto recording=rp<bool>(i);
-    const auto sleeping=rp<bool>(i);const auto mod=rp<float>(i);const auto rng=rp<std::uint64_t>(i);
-    const auto n64=static_cast<std::uint64_t>(c.neurons);const auto d64=n64*c.dendrites_per_neuron;const auto e64=c.synapse_count();
-    auto offsets=rv<std::uint64_t>(i,n64+1,n64+1);auto edges=rv<PackedSynapse>(i,e64,e64);
-    auto soma=rv<float>(i,n64,n64);auto adapt=rv<float>(i,n64,n64);auto calcium=rv<float>(i,n64,n64);auto dend=rv<float>(i,d64,d64);
-    auto last=rv<std::uint32_t>(i,n64,n64);auto active=rv<std::uint32_t>(i,n64);auto astamp=rv<std::uint32_t>(i,n64,n64);
-    auto rhead=rv<std::uint8_t>(i,n64,n64);auto espikes=rv<std::uint32_t>(i,n64);auto estamp=rv<std::uint32_t>(i,n64,n64);
-    auto seqctx=rv<std::uint8_t>(i,n64,n64);
-
-    const auto chunk_count=rp<std::uint64_t>(i);
-    if(chunk_count>c.memory_max_episodes)throw std::runtime_error("too many procedural chunks");
-    std::vector<ProceduralChunk> chunks;chunks.reserve(static_cast<std::size_t>(chunk_count));
-    for(std::uint64_t x=0;x<chunk_count;++x){
-        ProceduralChunk chunk;
-        chunk.cue=rv<std::uint32_t>(i,std::max<std::uint64_t>(16ULL,c.memory_engram_neurons));
-        chunk.entry=rv<std::uint32_t>(i,c.memory_engram_neurons);
-        chunk.tail=rv<std::uint32_t>(i,c.memory_engram_neurons);
-        chunk.strength=rp<float>(i);chunk.rehearsals=rp<std::uint32_t>(i);
-        for(auto q:chunk.cue)if(q>=c.sensory_neurons)throw std::runtime_error("bad procedural cue");
-        for(auto q:chunk.entry)if(q>=c.neurons)throw std::runtime_error("bad procedural entry");
-        for(auto q:chunk.tail)if(q>=c.neurons)throw std::runtime_error("bad procedural tail");
-        chunks.push_back(std::move(chunk));
+    const auto& slots = queue_.slots();
+    wp(o, static_cast<std::uint64_t>(slots.size()));
+    for (const auto& slot : slots) {
+        wp(o, static_cast<std::uint64_t>(slot.size()));
+        for (const auto& e : slot) {
+            wp(o, e.target);
+            wp(o, e.edge_index);
+            wp(o, e.amplitude);
+            wp(o, e.compartment);
+        }
     }
 
-    const auto mvotes=rp<std::array<std::uint16_t,256>>(i);const auto marmed=rp<std::array<bool,256>>(i);
-    const auto mlastch=rp<std::array<std::uint64_t,256>>(i);const auto msuppress=rp<std::array<std::uint64_t,256>>(i);
-    const auto mcommand=rp<std::array<std::uint64_t,256>>(i);auto mout=rs(i,16ULL*1024ULL*1024ULL);
-    const auto mtf=rp<bool>(i);const auto nextdecode=rp<std::uint64_t>(i);const auto globalsuppress=rp<std::uint64_t>(i);
-    const auto lastemit=rp<std::uint64_t>(i);const auto lastbyte=rp<std::uint8_t>(i);const auto havelast=rp<bool>(i);
+    const auto& heat = tiers_.states();
+    wp(o, static_cast<std::uint64_t>(heat.size()));
+    for (const auto& h : heat) {
+        wp(o, h.id);
+        wp(o, h.score);
+        wp(o, static_cast<std::uint8_t>(h.tier));
+    }
 
-    const auto rn=rp<std::uint64_t>(i);if(rn!=n64*kRecentSlots)throw std::runtime_error("recent-input size invalid");
-    std::vector<RecentInput> recent(static_cast<std::size_t>(rn));for(auto&r:recent){r.edge_index=rp<std::uint64_t>(i);r.time_ms_lo=rp<std::uint32_t>(i);if(r.edge_index>=e64&&r.time_ms_lo!=0)throw std::runtime_error("bad synapse ref");}
-    const auto sn=rp<std::uint64_t>(i);if(sn!=static_cast<std::uint64_t>(c.max_delay_ms)+2)throw std::runtime_error("event queue size invalid");
-    std::vector<std::vector<SynapticEvent>> slots(static_cast<std::size_t>(sn));std::uint64_t pending=0;
-    for(auto&slot:slots){const auto count=rp<std::uint64_t>(i);pending+=count;if(pending>50'000'000ULL)throw std::runtime_error("too many pending events");slot.resize(static_cast<std::size_t>(count));for(auto&e:slot){e.target=rp<std::uint32_t>(i);e.edge_index=rp<std::uint64_t>(i);e.amplitude=rp<float>(i);e.compartment=rp<std::uint8_t>(i);if(e.target>=c.neurons||e.edge_index>=e64)throw std::runtime_error("bad event");}}
-    const auto hn=rp<std::uint64_t>(i);const auto expected_heat=static_cast<std::uint64_t>((c.neurons+255U)/256U);if(hn!=expected_heat)throw std::runtime_error("tier size invalid");
-    std::vector<EnsembleHeat> heat(static_cast<std::size_t>(hn));for(auto&h:heat){h.id=rp<std::uint32_t>(i);h.score=rp<float>(i);const auto tt=rp<std::uint8_t>(i);if(tt>static_cast<std::uint8_t>(Tier::Hot))throw std::runtime_error("bad tier");h.tier=static_cast<Tier>(tt);}
-    const auto en=rp<std::uint64_t>(i);if(en>c.memory_max_episodes)throw std::runtime_error("too many memories");std::vector<Episode> eps;eps.reserve(static_cast<std::size_t>(en));
-    for(std::uint64_t x=0;x<en;++x){Episode e;e.born_ms=rp<std::uint64_t>(i);e.last_recalled_ms=rp<std::uint64_t>(i);e.strength=rp<float>(i);e.salience=rp<float>(i);e.recalls=rp<std::uint32_t>(i);e.cue=rv<std::uint32_t>(i,c.memory_engram_neurons);e.engram=rv<std::uint32_t>(i,c.memory_engram_neurons);for(auto q:e.cue)if(q>=c.neurons)throw std::runtime_error("bad memory cue");for(auto q:e.engram)if(q>=c.neurons)throw std::runtime_error("bad memory engram");eps.push_back(std::move(e));}
+    const auto& eps = memory_.episodes();
+    wp(o, static_cast<std::uint64_t>(eps.size()));
+    for (const auto& e : eps) {
+        wp(o, e.born_ms);
+        wp(o, e.last_recalled_ms);
+        wp(o, e.strength);
+        wp(o, e.salience);
+        wp(o, e.recalls);
+        wv(o, e.cue);
+        wv(o, e.engram);
+    }
 
-    cfg_=c;network_.restore(cfg_,std::move(offsets),std::move(edges));clock_.restore(t);clock_.set_training_speed(speed);
-    queue_=EventQueue(static_cast<std::uint32_t>(sn));queue_.restore_slots(std::move(slots));text_=TextCodec(0,std::min(cfg_.sensory_neurons,cfg_.neurons));
-    tiers_=TierManager(static_cast<std::uint32_t>(expected_heat));tiers_.restore_states(std::move(heat));memory_=MemorySystem(cfg_.memory_max_episodes,cfg_.memory_engram_neurons);memory_.restore(std::move(eps));maintenance_rng_.restore(rng);
-    soma_v_=std::move(soma);adaptation_=std::move(adapt);calcium_=std::move(calcium);dendrite_v_=std::move(dend);last_spike_ms_=std::move(last);
-    active_=std::move(active);active_stamp_=std::move(astamp);recent_inputs_=std::move(recent);recent_head_=std::move(rhead);experience_spikes_=std::move(espikes);experience_stamp_=std::move(estamp);sequence_context_neurons_=std::move(seqctx);procedural_chunks_=std::move(chunks);
-    teacher_clamped_neurons_.assign(cfg_.neurons,0);motor_votes_=mvotes;motor_armed_=marmed;motor_last_channel_emit_ms_=mlastch;motor_channel_suppress_until_ms_=msuppress;motor_channel_command_until_ms_=mcommand;motor_output_=std::move(mout);motor_teacher_forcing_=mtf;next_motor_decode_ms_=nextdecode;motor_suppress_until_ms_=globalsuppress;last_motor_emit_ms_=lastemit;last_motor_byte_=lastbyte;have_last_motor_byte_=havelast;
-    stamp_=stamp?stamp:1;experience_epoch_=exp_epoch?exp_epoch:1;recording_experience_=recording;sleeping_=sleeping;modulator_=mod;stats_=st;stats_.subjective_ms=clock_.now_ms();stats_.active_neurons=static_cast<std::uint32_t>(active_.size());stats_.episodic_memories=static_cast<std::uint32_t>(memory_.size());
+    o.flush();
+    if (!o) throw std::runtime_error("checkpoint flush failed");
+    o.close();
+
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    ec.clear();
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp);
+        throw std::runtime_error("checkpoint rename failed: " + ec.message());
+    }
 }
+
+void Brain::load_checkpoint(const std::filesystem::path& path) {
+    std::ifstream i(path, std::ios::binary);
+    if (!i) throw std::runtime_error("cannot open checkpoint");
+
+    std::array<char, 8> magic{};
+    i.read(magic.data(), static_cast<std::streamsize>(magic.size()));
+    if (!i || magic != kMagic) throw std::runtime_error("not a Shisei v7 checkpoint");
+    if (rp<std::uint32_t>(i) != kVersion) throw std::runtime_error("unsupported checkpoint version");
+
+    const auto c = rc(i);
+    const auto t = rp<std::uint64_t>(i);
+    const auto speed = rp<double>(i);
+    const auto st = rstats(i);
+    const auto stamp = rp<std::uint32_t>(i);
+    const auto exp_epoch = rp<std::uint32_t>(i);
+    const auto recording = rp<bool>(i);
+    const auto sleeping = rp<bool>(i);
+    const auto mod = rp<float>(i);
+    const auto rng = rp<std::uint64_t>(i);
+    const auto co_head = rp<std::uint32_t>(i);
+    const auto co_count = rp<std::uint32_t>(i);
+    const auto next_assoc = rp<std::uint64_t>(i);
+
+    const auto n64 = static_cast<std::uint64_t>(c.neurons);
+    const auto d64 = n64 * c.dendrites_per_neuron;
+    const auto e64 = c.synapse_count();
+
+    auto offsets = rv<std::uint64_t>(i, n64 + 1U, n64 + 1U);
+    auto edges = rv<PackedSynapse>(i, e64, e64);
+    auto soma = rv<float>(i, n64, n64);
+    auto adapt = rv<float>(i, n64, n64);
+    auto calcium = rv<float>(i, n64, n64);
+    auto dend = rv<float>(i, d64, d64);
+    auto last = rv<std::uint32_t>(i, n64, n64);
+    auto active = rv<std::uint32_t>(i, n64);
+    auto astamp = rv<std::uint32_t>(i, n64, n64);
+    auto rhead = rv<std::uint8_t>(i, n64, n64);
+    auto espikes = rv<std::uint32_t>(i, n64);
+    auto estamp = rv<std::uint32_t>(i, n64, n64);
+    auto coactivity = rv<CoactivityTrace>(i, c.coactivity_capacity, c.coactivity_capacity);
+
+    for (const auto q : active) if (q >= c.neurons) throw std::runtime_error("bad active neuron");
+    for (const auto q : espikes) if (q >= c.neurons) throw std::runtime_error("bad experience neuron");
+    for (const auto& q : coactivity) if (q.neuron >= c.neurons) throw std::runtime_error("bad coactivity neuron");
+    if (co_head >= c.coactivity_capacity || co_count > c.coactivity_capacity) {
+        throw std::runtime_error("bad coactivity ring state");
+    }
+
+    const auto mvotes = rp<std::array<std::uint16_t, 256>>(i);
+    const auto msuppress = rp<std::array<std::uint64_t, 256>>(i);
+    const auto mcommand = rp<std::array<std::uint64_t, 256>>(i);
+    auto mout = rs(i, 16ULL * 1024ULL * 1024ULL);
+    const auto nextdecode = rp<std::uint64_t>(i);
+    const auto globalsuppress = rp<std::uint64_t>(i);
+    const auto lastemit = rp<std::uint64_t>(i);
+    const auto lastbyte = rp<std::uint8_t>(i);
+    const auto havelast = rp<bool>(i);
+
+    const auto rn = rp<std::uint64_t>(i);
+    if (rn != n64 * kRecentSlots) throw std::runtime_error("recent-input size invalid");
+    std::vector<RecentInput> recent(static_cast<std::size_t>(rn));
+    for (auto& r : recent) {
+        r.edge_index = rp<std::uint64_t>(i);
+        r.time_ms_lo = rp<std::uint32_t>(i);
+        if (r.edge_index >= e64 && r.time_ms_lo != 0) throw std::runtime_error("bad synapse ref");
+    }
+
+    const auto sn = rp<std::uint64_t>(i);
+    if (sn != static_cast<std::uint64_t>(c.max_delay_ms) + 2U) {
+        throw std::runtime_error("event queue size invalid");
+    }
+    std::vector<std::vector<SynapticEvent>> slots(static_cast<std::size_t>(sn));
+    std::uint64_t pending = 0;
+    for (auto& slot : slots) {
+        const auto count = rp<std::uint64_t>(i);
+        pending += count;
+        if (pending > 50'000'000ULL) throw std::runtime_error("too many pending events");
+        slot.resize(static_cast<std::size_t>(count));
+        for (auto& e : slot) {
+            e.target = rp<std::uint32_t>(i);
+            e.edge_index = rp<std::uint64_t>(i);
+            e.amplitude = rp<float>(i);
+            e.compartment = rp<std::uint8_t>(i);
+            if (e.target >= c.neurons || e.edge_index >= e64) throw std::runtime_error("bad event");
+        }
+    }
+
+    const auto hn = rp<std::uint64_t>(i);
+    const auto expected_heat = static_cast<std::uint64_t>((c.neurons + 255U) / 256U);
+    if (hn != expected_heat) throw std::runtime_error("tier size invalid");
+    std::vector<EnsembleHeat> heat(static_cast<std::size_t>(hn));
+    for (auto& h : heat) {
+        h.id = rp<std::uint32_t>(i);
+        h.score = rp<float>(i);
+        const auto tt = rp<std::uint8_t>(i);
+        if (tt > static_cast<std::uint8_t>(Tier::Hot)) throw std::runtime_error("bad tier");
+        h.tier = static_cast<Tier>(tt);
+    }
+
+    const auto en = rp<std::uint64_t>(i);
+    if (en > c.memory_max_episodes) throw std::runtime_error("too many memories");
+    std::vector<Episode> eps;
+    eps.reserve(static_cast<std::size_t>(en));
+    for (std::uint64_t x = 0; x < en; ++x) {
+        Episode e;
+        e.born_ms = rp<std::uint64_t>(i);
+        e.last_recalled_ms = rp<std::uint64_t>(i);
+        e.strength = rp<float>(i);
+        e.salience = rp<float>(i);
+        e.recalls = rp<std::uint32_t>(i);
+        e.cue = rv<std::uint32_t>(i, c.memory_engram_neurons);
+        e.engram = rv<std::uint32_t>(i, c.memory_engram_neurons);
+        for (const auto q : e.cue) if (q >= c.neurons) throw std::runtime_error("bad memory cue");
+        for (const auto q : e.engram) if (q >= c.neurons) throw std::runtime_error("bad memory engram");
+        eps.push_back(std::move(e));
+    }
+
+    cfg_ = c;
+    network_.restore(cfg_, std::move(offsets), std::move(edges));
+    clock_.restore(t);
+    clock_.set_training_speed(speed);
+    queue_ = EventQueue(static_cast<std::uint32_t>(sn));
+    queue_.restore_slots(std::move(slots));
+    text_ = TextCodec(0, std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons}));
+    tiers_ = TierManager(static_cast<std::uint32_t>(expected_heat));
+    tiers_.restore_states(std::move(heat));
+    memory_ = MemorySystem(cfg_.memory_max_episodes, cfg_.memory_engram_neurons);
+    memory_.restore(std::move(eps));
+    maintenance_rng_.restore(rng);
+
+    soma_v_ = std::move(soma);
+    adaptation_ = std::move(adapt);
+    calcium_ = std::move(calcium);
+    dendrite_v_ = std::move(dend);
+    last_spike_ms_ = std::move(last);
+    active_ = std::move(active);
+    active_stamp_ = std::move(astamp);
+    recent_inputs_ = std::move(recent);
+    recent_head_ = std::move(rhead);
+    experience_spikes_ = std::move(espikes);
+    experience_stamp_ = std::move(estamp);
+    coactivity_ = std::move(coactivity);
+    coactivity_head_ = co_head;
+    coactivity_count_ = co_count;
+    next_association_ms_ = next_assoc;
+
+    motor_votes_ = mvotes;
+    motor_channel_suppress_until_ms_ = msuppress;
+    motor_channel_command_until_ms_ = mcommand;
+    motor_output_ = std::move(mout);
+    next_motor_decode_ms_ = nextdecode;
+    motor_suppress_until_ms_ = globalsuppress;
+    last_motor_emit_ms_ = lastemit;
+    last_motor_byte_ = lastbyte;
+    have_last_motor_byte_ = havelast;
+
+    stamp_ = stamp ? stamp : 1;
+    experience_epoch_ = exp_epoch ? exp_epoch : 1;
+    recording_experience_ = recording;
+    sleeping_ = sleeping;
+    modulator_ = mod;
+    stats_ = st;
+    stats_.subjective_ms = clock_.now_ms();
+    stats_.active_neurons = static_cast<std::uint32_t>(active_.size());
+    stats_.episodic_memories = static_cast<std::uint32_t>(memory_.size());
+}
+
 } // namespace shisei
