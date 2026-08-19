@@ -5,6 +5,15 @@
 #include <limits>
 
 namespace shisei {
+namespace {
+
+// Early motor exploration should build a repertoire instead of repeatedly
+// sampling the same easy gesture. This is an intrinsic recency horizon, not a
+// language target: every one of the 256 actuator populations is treated alike.
+constexpr std::uint64_t kMotorNoveltyCooldownMs = 300'000ULL;
+constexpr std::uint32_t kMotorNoveltyCandidates = 32U;
+
+} // namespace
 
 std::uint32_t Brain::motor_begin() const noexcept {
     const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
@@ -50,13 +59,38 @@ void Brain::maybe_motor_explore() {
     if (clock_.now_ms() < motor_suppress_until_ms_) return;
     if ((maintenance_rng_.next() % 1000ULL) >= cfg_.motor_exploration_permille) return;
 
-    const auto byte = static_cast<unsigned char>(maintenance_rng_.next() & 0xFFULL);
+    const auto now = clock_.now_ms();
+    std::uint32_t chosen = static_cast<std::uint32_t>(maintenance_rng_.next() & 0xFFULL);
+    auto earliest_ready = motor_channel_command_until_ms_[chosen];
+
+    // Sample several equally valid motor primitives and prefer one outside its
+    // recency window. There is no privileged byte, phoneme or target string.
+    // With many unexplored gestures this very strongly favors new territory;
+    // after the repertoire fills, the oldest gesture naturally becomes
+    // available again.
+    for (std::uint32_t i = 0; i < kMotorNoveltyCandidates; ++i) {
+        const auto candidate = static_cast<std::uint32_t>(maintenance_rng_.next() & 0xFFULL);
+        const auto ready = motor_channel_command_until_ms_[candidate];
+        if (ready <= now) {
+            chosen = candidate;
+            earliest_ready = ready;
+            break;
+        }
+        if (ready < earliest_ready) {
+            chosen = candidate;
+            earliest_ready = ready;
+        }
+    }
+
+    const auto byte = static_cast<unsigned char>(chosen);
     const auto [first, last] = motor_channel(byte);
     if (first >= last) return;
 
-    // Babbling is an action, not a desired symbol. A random actuator population
-    // is excited and only its actual neural activity may produce an output.
+    // Babbling is an action, not a desired symbol. A spontaneously selected
+    // actuator population is excited and only its actual neural activity may
+    // produce an output and therefore a learned reafferent inverse model.
     for (auto n = first; n < last; ++n) stimulate(n, 22.0F);
+    motor_channel_command_until_ms_[chosen] = now + kMotorNoveltyCooldownMs;
     ++stats_.motor_explorations;
 }
 
@@ -212,6 +246,9 @@ void Brain::decode_motor_window() {
             last_motor_emit_ms_ = now;
             have_last_motor_byte_ = true;
             motor_channel_suppress_until_ms_[winner] = now + 18U;
+            motor_channel_command_until_ms_[winner] = std::max(
+                motor_channel_command_until_ms_[winner],
+                now + kMotorNoveltyCooldownMs);
 
             const auto sensory = text_.encode_byte(static_cast<unsigned char>(winner));
             const auto [first, last] = motor_channel(static_cast<unsigned char>(winner));
