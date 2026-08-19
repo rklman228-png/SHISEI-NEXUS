@@ -1,6 +1,7 @@
 #include "shisei/memory.hpp"
 
 #include <cmath>
+#include <limits>
 
 namespace shisei {
 
@@ -51,7 +52,37 @@ void MemorySystem::record(std::uint64_t now_ms,
     auto engram = canonicalize(engram_values, max_engram_);
     if (cue.empty() && engram.empty()) return;
 
-    // Recent similar experiences become repetitions of one memory instead of database duplicates.
+    // Human-like episodic memory needs an event boundary, not one database row
+    // per sensory function call. Nearby events therefore remain in one scene.
+    // The first cue is kept as the scene anchor while later activity is folded
+    // into its engram. The limits stop a chain of small gaps from becoming one
+    // endless episode.
+    constexpr std::uint64_t kSceneGapMs = 300;
+    constexpr std::uint64_t kSceneSpanMs = 900;
+    if (!episodes_.empty()) {
+        auto& recent = episodes_.back();
+        const bool ordered = now_ms >= recent.last_recalled_ms && now_ms >= recent.born_ms;
+        const auto gap = ordered ? now_ms - recent.last_recalled_ms : kSceneGapMs + 1U;
+        const auto span = ordered ? now_ms - recent.born_ms : kSceneSpanMs + 1U;
+        if (gap <= kSceneGapMs && span <= kSceneSpanMs) {
+            if (recent.cue.empty()) recent.cue = cue;
+
+            std::vector<std::uint32_t> merged;
+            merged.reserve(recent.engram.size() + engram.size());
+            merged.insert(merged.end(), recent.engram.begin(), recent.engram.end());
+            merged.insert(merged.end(), engram.begin(), engram.end());
+            recent.engram = canonicalize(merged, max_engram_);
+
+            recent.strength = std::min(8.0F, recent.strength + 0.06F);
+            recent.salience = std::max(recent.salience, std::clamp(salience, 0.0F, 1.0F));
+            recent.last_recalled_ms = now_ms;
+            return;
+        }
+    }
+
+    // A similar older event can strengthen a reusable memory trace, but it no
+    // longer erases the fact that a new episode happened. Spaced repetitions
+    // remain separate pieces of biography.
     Episode* best = nullptr;
     float best_similarity = 0.0F;
     const std::size_t scan = std::min<std::size_t>(episodes_.size(), 2048);
@@ -61,12 +92,8 @@ void MemorySystem::record(std::uint64_t now_ms,
         if (sim > best_similarity) { best_similarity = sim; best = &e; }
     }
     if (best && best_similarity >= 0.72F) {
-        best->strength = std::min(8.0F, best->strength + 0.20F + 0.35F * best_similarity);
+        best->strength = std::min(8.0F, best->strength + 0.05F + 0.10F * best_similarity);
         best->salience = std::max(best->salience, std::clamp(salience, 0.0F, 1.0F));
-        best->last_recalled_ms = now_ms;
-        ++best->recalls;
-        if (engram.size() > best->engram.size()) best->engram = std::move(engram);
-        return;
     }
 
     if (episodes_.size() >= max_episodes_) {
@@ -93,8 +120,19 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
     for (auto& e : episodes_) {
         const float sim = overlap(cue, e.cue);
         if (sim < 0.10F) continue;
-        const float score = sim * std::clamp(retention_score(e, now_ms), 0.0F, 2.0F);
-        if (score > best_score) { best_score = score; best = &e; }
+
+        // Episodic recall has a recency effect in addition to long-term
+        // retention. born_ms is used deliberately: repeatedly recalling an old
+        // episode must not make it masquerade as a newly lived scene.
+        const auto age_ms = now_ms >= e.born_ms ? now_ms - e.born_ms : 0ULL;
+        const float recent = 1.0F + 0.90F * std::exp(-static_cast<float>(age_ms) / 5000.0F);
+        const float retained = std::clamp(retention_score(e, now_ms), 0.0F, 1.50F);
+        const float score = sim * retained * recent;
+        if (score > best_score ||
+            (std::abs(score - best_score) < 1.0e-6F && best && e.born_ms > best->born_ms)) {
+            best_score = score;
+            best = &e;
+        }
     }
     if (!best || best_score < 0.18F) return {};
     best->last_recalled_ms = now_ms;
