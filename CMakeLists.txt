@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 1.1.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 1.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,9 @@ target_link_libraries(shisei PRIVATE shisei_core)
 
 add_executable(shisei_nursery src/nursery.cpp)
 target_link_libraries(shisei_nursery PRIVATE shisei_core)
+
+add_executable(shisei_motor_probe src/motor_probe.cpp)
+target_link_libraries(shisei_motor_probe PRIVATE shisei_core)
 
 if(SHISEI_ENABLE_HIP)
     message(STATUS "HIP backend sources are present in gpu/. Build them with AMD HIP SDK/hipcc and link against shisei_core.")

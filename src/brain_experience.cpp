@@ -127,7 +127,14 @@ void Brain::sleep(std::uint32_t subjective_ms) {
 
     sleeping_ = false;
     motor_votes_.fill(0);
-    motor_suppress_until_ms_ = clock_.now_ms() + 24U;
+
+    // Waking is a state transition, not an externally imposed period of motor
+    // paralysis. The old +24 ms blanket mute discarded perfectly coherent
+    // learned actions if sensory input arrived immediately after a checkpoint
+    // that ended in sleep. Sleep already clears motor votes and changes the
+    // neural state through ordinary adaptation/replay, so no hard blackout is
+    // needed here.
+    motor_suppress_until_ms_ = clock_.now_ms();
     next_association_ms_ = clock_.now_ms() + cfg_.association_period_ms;
 }
 
