@@ -118,3 +118,13 @@
 - checkpoint SHA-256: 5ef4fbf23462131d61bd7890722c988b3dd3d97431326225fb00dba78393d235
 - neural stats: subjective_ms=1153288 spikes=40508 syn_events=40508000 memories=33 associations=136273 dirty_synapses=89068 babbles=948 replays=6729
 - interaction was chosen externally by the caregiver after observing prior behavior; the brain received only the archived sensory events, speech and subjective time
+
+## Live caregiver session 20260819T163320Z
+
+- source commit: 6ce7f6b167c8881035aed995507a552160f2d828
+- caregiver control commit: 2b92293f4cc65c98fc199ce97f3f3575b54b3319
+- session SHA-256: a05395d393285218c6c2a7958f3a75cb36251b8b528130a573e0e1acb7bfdcde
+- checkpoint bytes: 26390777
+- checkpoint SHA-256: b559b3992d10d3e6013566d71eb8f4d377f3ebe99492fa652f0536c6c5f02a4e
+- neural stats: subjective_ms=1155709 spikes=40592 syn_events=40592000 memories=33 associations=136849 dirty_synapses=89081 babbles=950 replays=6763
+- interaction was chosen externally by the caregiver after observing prior behavior; the brain received only the archived sensory events, speech and subjective time
