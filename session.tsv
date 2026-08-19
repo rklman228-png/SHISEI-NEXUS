@@ -1,8 +1,11 @@
-# Two ordinary greeting encounters with the same caregiver. The stable caregiver sensory identity is present automatically for each SAY. There is no request to repeat, no target motor response, no correctness signal and no reward; this only gives Shisei repeated social experience in which this familiar person says the same neutral greeting.
-SAY	hi
-WAIT	900
-WAIT	500
-SAY	hi
-WAIT	900
-WAIT	700
-SLEEP	1400
+# Social-initiation probe. The familiar caregiver appears without speaking, followed by an unrelated neutral world pattern, then the same caregiver appears again. No speech target, requested response, correctness signal or reward is supplied. This compares spontaneous motor output after familiar social context against a non-social sensory control.
+PRESENCE
+WAIT	300
+WAIT	600
+SENSE	0xC01D5EED
+WAIT	300
+WAIT	600
+PRESENCE
+WAIT	300
+WAIT	600
+SLEEP	1200
