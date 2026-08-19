@@ -1,0 +1,8 @@
+# Both w and t now echo individually from Shisei's own learned sensorimotor motifs. Present them as two distinct caregiver events with a real subjective interval so recurrent dynamics, not a packed text chunk, must represent order. No target response, correctness label or reward is supplied.
+SAY	w
+WAIT	100
+SAY	t
+WAIT	200
+WAIT	400
+WAIT	800
+SLEEP	1000
