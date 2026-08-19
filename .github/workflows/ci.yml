@@ -76,6 +76,48 @@ jobs:
           echo "resume_checkpoint_bytes=$bytes"
           test "$bytes" -lt 94371840
 
+  canonical-life-v9-rehearsal:
+    if: github.event_name == 'pull_request' && github.head_ref == 'temporal-episodic-v15'
+    needs: cpu-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Load an immutable copy of canonical v8 life
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI08"
+          sha256sum /tmp/shisei.chk
+
+      - name: Build v1.5 nursery
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_nursery
+
+      - name: Migrate same life copy and form two temporal greeting scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'SAY\thi\nWAIT\t1200\nSAY\thi\nWAIT\t1200\nSLEEP\t1000\n' > /tmp/learn.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/learn.tsv | tee /tmp/learn.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI09"
+          bytes=$(stat -c%s /tmp/shisei.chk)
+          echo "migrated_checkpoint_bytes=$bytes"
+          test "$bytes" -lt 94371840
+
+      - name: Reload v9 and probe familiar presence without speech
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'PRESENCE\nWAIT\t300\nWAIT\t600\n' > /tmp/probe.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/probe.tsv | tee /tmp/presence.log
+
   canonical-life-motor-probe:
     if: github.event_name == 'pull_request' && github.head_ref == 'life-motor-probe-v112'
     needs: cpu-regression
