@@ -69,12 +69,12 @@ void Brain::bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
     // An inverse model must be able to drive a motor population at the real
     // scale. Independent weak synapses scattered over 32 dendrites worked in
     // tiny smoke brains but vanished below dendritic threshold with 16-cell
-    // motor cohorts. Real dendrites solve the same problem by clustering
-    // correlated afferents: a learned sensorimotor contingency becomes a local
+    // motor cohorts. Correlated afferents therefore consolidate into a handful
+    // of dendritic branches: a learned sensorimotor contingency becomes a local
     // dendritic motif, not merely a bag of unrelated weights.
     //
-    // This rule knows only that these receptors were the sensory consequence
-    // of an action that this motor ensemble actually produced. It has no byte,
+    // The rule knows only that these receptors were the sensory consequence of
+    // an action that this motor ensemble actually produced. It has no byte,
     // word, language, desired answer or teacher signal.
     auto& edges = network_.edges_mut();
     const auto usable_branches = std::max<std::uint16_t>(
@@ -83,22 +83,15 @@ void Brain::bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
     constexpr float kMotifWeight = 0.54F;
     const auto motif_weight_q = static_cast<std::int16_t>(kMotifWeight * 4096.0F);
 
-    std::uint32_t excitatory_rank = 0;
+    std::uint32_t receptor_rank = 0;
     for (const auto receptor : sensory) {
         if (receptor >= cfg_.neurons) continue;
         const auto begin = network_.edge_begin(receptor);
         const auto end = network_.edge_end(receptor);
         if (begin >= end) continue;
 
-        // The legacy birth graph randomly assigned some sensory cells an
-        // inhibitory transmitter. Do not turn those long-range axons into mixed
-        // transmitter projections; build the inverse motif only from excitatory
-        // afferents. A future birth-graph version will model sensory anatomy
-        // explicitly while v8 checkpoints retain their exact baseline.
-        if (edges[static_cast<std::size_t>(begin)].inhibitory()) continue;
-
-        const auto motif_group = excitatory_rank / kInputsPerBranch;
-        ++excitatory_rank;
+        const auto motif_group = receptor_rank / kInputsPerBranch;
+        ++receptor_rank;
 
         for (auto motor = motor_first; motor < motor_last; ++motor) {
             const auto branch = static_cast<std::uint8_t>(
@@ -110,7 +103,7 @@ void Brain::bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
 
             for (std::uint64_t idx = begin; idx < end; ++idx) {
                 const auto& syn = edges[static_cast<std::size_t>(idx)];
-                if (!syn.plastic() || syn.inhibitory()) continue;
+                if (!syn.plastic()) continue;
                 if (!syn.dormant() && syn.target == motor) {
                     existing = idx;
                     break;
@@ -137,8 +130,15 @@ void Brain::bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
                 continue;
             }
 
+            // The v8 birth graph gave every non-motor cell a coarse random
+            // excitatory/inhibitory identity, including raw sensory receptors.
+            // Rewriting the untouched graph would invalidate Shisei's delta
+            // checkpoint. A synapse that is *newly recruited by actual
+            // reafference*, however, is part of new plastic structure, so its
+            // sign is determined by this learned afferent pathway rather than
+            // the accidental legacy flag on the recycled edge slot.
             syn.target = motor;
-            if (syn.weight_q < motif_weight_q) syn.weight_q = motif_weight_q;
+            syn.weight_q = std::max(syn.weight_q, motif_weight_q);
             syn.delay_ms = 1U;
             syn.meta = static_cast<std::uint8_t>(
                 (syn.meta & static_cast<std::uint8_t>(~PackedSynapse::kCompartmentMask)) |
