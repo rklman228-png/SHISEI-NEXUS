@@ -2,6 +2,7 @@
 
 #include "shisei/config.hpp"
 #include "shisei/event_queue.hpp"
+#include "shisei/memory.hpp"
 #include "shisei/network.hpp"
 #include "shisei/subjective_clock.hpp"
 #include "shisei/text_codec.hpp"
@@ -17,7 +18,9 @@ struct BrainStats {
     std::uint64_t subjective_ms = 0;
     std::uint64_t total_spikes = 0;
     std::uint64_t total_synaptic_events = 0;
+    std::uint64_t memory_replays = 0;
     std::uint32_t active_neurons = 0;
+    std::uint32_t episodic_memories = 0;
 };
 
 class Brain {
@@ -28,12 +31,14 @@ public:
     void tick();
     void stimulate(std::uint32_t neuron, float amplitude);
     void present_text(std::string_view utf8, std::uint32_t frame_ms = 5);
+    void sleep(std::uint32_t subjective_ms);
     void set_modulatory_signal(float value) noexcept;
 
     [[nodiscard]] const BrainStats& stats() const noexcept { return stats_; }
     [[nodiscard]] const Network& network() const noexcept { return network_; }
     [[nodiscard]] Network& network_mut() noexcept { return network_; }
     [[nodiscard]] const SubjectiveClock& clock() const noexcept { return clock_; }
+    [[nodiscard]] const MemorySystem& memory() const noexcept { return memory_; }
 
 private:
     struct RecentInput {
@@ -47,6 +52,10 @@ private:
     void emit_spike(std::uint32_t neuron);
     void record_recent_input(std::uint32_t target, std::uint32_t edge_index_lo);
     void potentiate_recent_inputs(std::uint32_t neuron);
+    void begin_experience();
+    void remember_experience(const std::vector<std::uint32_t>& cue);
+    void replay_episode(const Episode& episode, float amplitude);
+    void sleep_maintenance();
 
     BrainConfig cfg_;
     Network network_;
@@ -54,6 +63,8 @@ private:
     EventQueue queue_;
     TextCodec text_;
     TierManager tiers_;
+    MemorySystem memory_;
+    XorShift64 maintenance_rng_;
 
     std::vector<float> soma_v_;
     std::vector<float> adaptation_;
@@ -68,6 +79,12 @@ private:
     static constexpr std::uint32_t kRecentSlots = 8;
     std::vector<RecentInput> recent_inputs_;
     std::vector<std::uint8_t> recent_head_;
+
+    std::vector<std::uint32_t> experience_spikes_;
+    std::vector<std::uint32_t> experience_stamp_;
+    std::uint32_t experience_epoch_ = 1;
+    bool recording_experience_ = false;
+    bool sleeping_ = false;
 
     float modulator_ = 0.0F;
     BrainStats stats_{};

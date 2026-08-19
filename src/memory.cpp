@@ -1,0 +1,133 @@
+#include "shisei/memory.hpp"
+
+#include <cmath>
+
+namespace shisei {
+
+std::vector<std::uint32_t> MemorySystem::canonicalize(std::span<const std::uint32_t> values, std::size_t limit) {
+    std::vector<std::uint32_t> out(values.begin(), values.end());
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    if (out.size() <= limit) return out;
+
+    // Deterministic even sampling preserves the whole trace instead of keeping only its beginning.
+    std::vector<std::uint32_t> sampled;
+    sampled.reserve(limit);
+    const double stride = static_cast<double>(out.size()) / static_cast<double>(limit);
+    for (std::size_t i = 0; i < limit; ++i) {
+        const auto idx = std::min(out.size() - 1, static_cast<std::size_t>(i * stride));
+        sampled.push_back(out[idx]);
+    }
+    return sampled;
+}
+
+float MemorySystem::overlap(std::span<const std::uint32_t> a, std::span<const std::uint32_t> b) noexcept {
+    if (a.empty() || b.empty()) return 0.0F;
+    std::size_t i = 0, j = 0, common = 0;
+    while (i < a.size() && j < b.size()) {
+        if (a[i] == b[j]) { ++common; ++i; ++j; }
+        else if (a[i] < b[j]) ++i;
+        else ++j;
+    }
+    // Sørensen-Dice: repeated partial cues can recall a larger original episode.
+    return static_cast<float>(2.0 * static_cast<double>(common) /
+                              static_cast<double>(a.size() + b.size()));
+}
+
+float MemorySystem::retention_score(const Episode& e, std::uint64_t now_ms) noexcept {
+    const auto anchor = std::max(e.born_ms, e.last_recalled_ms);
+    const double age_days = static_cast<double>(now_ms - anchor) / 86'400'000.0;
+    const double repetition = 1.0 + std::log1p(static_cast<double>(e.recalls));
+    const double salience = 0.20 + static_cast<double>(std::clamp(e.salience, 0.0F, 1.0F));
+    const double half_life_days = 1.5 + 18.0 * repetition * salience * std::max(0.25, static_cast<double>(e.strength));
+    return static_cast<float>(e.strength * std::exp2(-age_days / half_life_days));
+}
+
+void MemorySystem::record(std::uint64_t now_ms,
+                          std::span<const std::uint32_t> cue_values,
+                          std::span<const std::uint32_t> engram_values,
+                          float salience) {
+    auto cue = canonicalize(cue_values, max_engram_);
+    auto engram = canonicalize(engram_values, max_engram_);
+    if (cue.empty() && engram.empty()) return;
+
+    // Recent similar experiences become repetitions of one memory instead of database duplicates.
+    Episode* best = nullptr;
+    float best_similarity = 0.0F;
+    const std::size_t scan = std::min<std::size_t>(episodes_.size(), 2048);
+    for (std::size_t k = 0; k < scan; ++k) {
+        auto& e = episodes_[episodes_.size() - 1 - k];
+        const float sim = overlap(cue, e.cue);
+        if (sim > best_similarity) { best_similarity = sim; best = &e; }
+    }
+    if (best && best_similarity >= 0.72F) {
+        best->strength = std::min(8.0F, best->strength + 0.20F + 0.35F * best_similarity);
+        best->salience = std::max(best->salience, std::clamp(salience, 0.0F, 1.0F));
+        best->last_recalled_ms = now_ms;
+        ++best->recalls;
+        if (engram.size() > best->engram.size()) best->engram = std::move(engram);
+        return;
+    }
+
+    if (episodes_.size() >= max_episodes_) {
+        auto weakest = episodes_.begin();
+        float weakest_score = std::numeric_limits<float>::max();
+        for (auto it = episodes_.begin(); it != episodes_.end(); ++it) {
+            const float score = retention_score(*it, now_ms);
+            if (score < weakest_score) { weakest_score = score; weakest = it; }
+        }
+        *weakest = Episode{now_ms, now_ms, 1.0F, std::clamp(salience, 0.0F, 1.0F), 0,
+                           std::move(cue), std::move(engram)};
+        return;
+    }
+
+    episodes_.push_back(Episode{now_ms, now_ms, 1.0F, std::clamp(salience, 0.0F, 1.0F), 0,
+                                std::move(cue), std::move(engram)});
+}
+
+Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t> cue_values) {
+    const auto cue = canonicalize(cue_values, max_engram_);
+    if (cue.empty()) return {};
+    Episode* best = nullptr;
+    float best_score = 0.0F;
+    for (auto& e : episodes_) {
+        const float sim = overlap(cue, e.cue);
+        if (sim < 0.10F) continue;
+        const float score = sim * std::clamp(retention_score(e, now_ms), 0.0F, 2.0F);
+        if (score > best_score) { best_score = score; best = &e; }
+    }
+    if (!best || best_score < 0.18F) return {};
+    best->last_recalled_ms = now_ms;
+    best->strength = std::min(8.0F, best->strength + 0.06F);
+    ++best->recalls;
+    return {best, best_score};
+}
+
+std::vector<const Episode*> MemorySystem::replay_batch(std::uint64_t now_ms, std::size_t count) const {
+    std::vector<const Episode*> out;
+    if (episodes_.empty() || count == 0) return out;
+    std::vector<std::size_t> order(episodes_.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    const auto take = std::min(count, order.size());
+    std::partial_sort(order.begin(), order.begin() + take, order.end(), [&](std::size_t a, std::size_t b) {
+        const auto& ea = episodes_[a];
+        const auto& eb = episodes_[b];
+        const float sa = retention_score(ea, now_ms) * (0.35F + ea.salience);
+        const float sb = retention_score(eb, now_ms) * (0.35F + eb.salience);
+        return sa > sb;
+    });
+    out.reserve(take);
+    for (std::size_t i = 0; i < take; ++i) out.push_back(&episodes_[order[i]]);
+    return out;
+}
+
+void MemorySystem::decay_and_forget(std::uint64_t now_ms) {
+    // Only genuinely weak, old traces disappear. Strong/rehearsed memories survive for a long time.
+    episodes_.erase(std::remove_if(episodes_.begin(), episodes_.end(), [&](const Episode& e) {
+        const auto age = now_ms - e.born_ms;
+        if (age < 86'400'000ULL) return false; // never erase a fresh episode during its first subjective day
+        return retention_score(e, now_ms) < 0.035F && e.salience < 0.70F;
+    }), episodes_.end());
+}
+
+} // namespace shisei
