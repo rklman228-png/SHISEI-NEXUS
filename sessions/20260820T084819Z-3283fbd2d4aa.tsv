@@ -1,0 +1,6 @@
+# First canonical post-v1.6 contrast. The two previously encountered stable identities appear in the same never-before-used context, without speech, requested response, correction or reward. The experience tests whether the new interference-aware recall remains separated during one continuous lived scene, then allows consolidation during sleep.
+SENSE	0xBA110001	0x71000007	0x81000006
+WAIT	320
+SENSE	0xC0BE0001	0x71000007	0x81000006
+WAIT	420
+SLEEP	1400
