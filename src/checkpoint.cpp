@@ -12,8 +12,10 @@ namespace {
 
 constexpr std::array<char, 8> kMagicV8{'S','H','I','S','E','I','0','8'};
 constexpr std::array<char, 8> kMagicV9{'S','H','I','S','E','I','0','9'};
+constexpr std::array<char, 8> kMagicV10{'S','H','I','S','E','I','1','0'};
 constexpr std::uint32_t kVersionV8 = 8;
 constexpr std::uint32_t kVersionV9 = 9;
+constexpr std::uint32_t kVersionV10 = 10;
 
 template <class T>
 void wp(std::ostream& o, const T& v) {
@@ -181,8 +183,8 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
     if (!o) throw std::runtime_error("cannot open checkpoint temp");
 
-    o.write(kMagicV9.data(), static_cast<std::streamsize>(kMagicV9.size()));
-    wp(o, kVersionV9);
+    o.write(kMagicV10.data(), static_cast<std::streamsize>(kMagicV10.size()));
+    wp(o, kVersionV10);
     wc(o, cfg_);
     wp(o, clock_.now_ms());
     wp(o, clock_.training_speed());
@@ -265,6 +267,7 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
         wp(o, e.salience);
         wp(o, e.recalls);
         wv(o, e.cue);
+        wv(o, e.cue_trace);
         wv(o, e.engram);
         wv(o, e.trace);
     }
@@ -293,7 +296,11 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     const auto version = rp<std::uint32_t>(i);
     const bool is_v8 = magic == kMagicV8 && version == kVersionV8;
     const bool is_v9 = magic == kMagicV9 && version == kVersionV9;
-    if (!is_v8 && !is_v9) throw std::runtime_error("unsupported Shisei checkpoint version");
+    const bool is_v10 = magic == kMagicV10 && version == kVersionV10;
+    const bool has_temporal_state = is_v9 || is_v10;
+    if (!is_v8 && !is_v9 && !is_v10) {
+        throw std::runtime_error("unsupported Shisei checkpoint version");
+    }
 
     const auto c = rc(i);
     const auto t = rp<std::uint64_t>(i);
@@ -336,7 +343,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     auto espikes = rv<std::uint32_t>(i, n64);
     std::vector<std::uint16_t> eoffsets;
     std::uint64_t exp_started = t;
-    if (is_v9) {
+    if (has_temporal_state) {
         eoffsets = rv<std::uint16_t>(i, n64);
         if (eoffsets.size() != espikes.size()) {
             throw std::runtime_error("experience timing size invalid");
@@ -415,7 +422,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     for (std::uint64_t x = 0; x < en; ++x) {
         Episode e;
         e.born_ms = rp<std::uint64_t>(i);
-        if (is_v9) {
+        if (has_temporal_state) {
             e.ended_ms = rp<std::uint64_t>(i);
             e.last_recalled_ms = rp<std::uint64_t>(i);
         } else {
@@ -426,12 +433,23 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
         e.salience = rp<float>(i);
         e.recalls = rp<std::uint32_t>(i);
         e.cue = rv<std::uint32_t>(i, c.memory_engram_neurons);
+        if (is_v10) {
+            e.cue_trace = rv<TimedEngramNode>(
+                i, static_cast<std::uint64_t>(c.memory_engram_neurons) * 4ULL);
+        } else {
+            // Older checkpoints never stored later sensory phases. Preserve
+            // only the opening cue that was actually recorded; do not invent
+            // missing mid-scene observations during migration.
+            e.cue_trace.reserve(e.cue.size());
+            for (const auto q : e.cue) e.cue_trace.push_back(TimedEngramNode{q, 0U});
+        }
         e.engram = rv<std::uint32_t>(i, c.memory_engram_neurons);
-        if (is_v9) {
+        if (has_temporal_state) {
             e.trace = rv<TimedEngramNode>(
                 i, static_cast<std::uint64_t>(c.memory_engram_neurons) * 2ULL);
         }
         for (const auto q : e.cue) if (q >= c.neurons) throw std::runtime_error("bad memory cue");
+        for (const auto& q : e.cue_trace) if (q.neuron >= c.neurons) throw std::runtime_error("bad memory cue trace");
         for (const auto q : e.engram) if (q >= c.neurons) throw std::runtime_error("bad memory engram");
         for (const auto& q : e.trace) if (q.neuron >= c.neurons) throw std::runtime_error("bad memory trace");
         if (e.ended_ms < e.born_ms) throw std::runtime_error("bad memory interval");
