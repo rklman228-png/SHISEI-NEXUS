@@ -28,7 +28,16 @@ jobs:
         run: |
           set -euo pipefail
           cp session.tsv /tmp/caregiver-session.tsv
-          session_hash=$(sha256sum /tmp/caregiver-session.tsv | awk '{print $1}')
+          # Comments and blank lines are caregiver-side metadata only. They must
+          # never create a second subjective experience for an otherwise
+          # identical session.
+          awk '
+            { sub(/\r$/, "") }
+            /^[[:space:]]*#/ { next }
+            /^[[:space:]]*$/ { next }
+            { print }
+          ' /tmp/caregiver-session.tsv > /tmp/caregiver-session.semantic.tsv
+          session_hash=$(sha256sum /tmp/caregiver-session.semantic.tsv | awk '{print $1}')
           echo "SESSION_HASH=$session_hash" >> "$GITHUB_ENV"
 
           git fetch origin \
@@ -37,7 +46,7 @@ jobs:
           git show origin/life:state/shisei.chk > /tmp/shisei.chk
 
           if git show origin/life:JOURNAL.md 2>/dev/null | grep -Fq "$session_hash"; then
-            echo "This exact caregiver session was already applied to canonical life."
+            echo "This exact caregiver experience was already applied to canonical life."
             exit 1
           fi
 
@@ -76,6 +85,7 @@ jobs:
           mkdir -p state sessions
           cp /tmp/shisei.chk state/shisei.chk
           cp /tmp/caregiver-session.tsv "sessions/${stamp}-${short}.tsv"
+          cp /tmp/caregiver-session.semantic.tsv "sessions/${stamp}-${short}.semantic.tsv"
           cp /tmp/shisei_session.log "sessions/${stamp}-${short}.log"
 
           cat >> JOURNAL.md <<EOF
@@ -84,11 +94,11 @@ jobs:
 
           - source commit: ${source_commit}
           - caregiver control commit: ${GITHUB_SHA}
-          - session SHA-256: ${SESSION_HASH}
+          - semantic session SHA-256: ${SESSION_HASH}
           - checkpoint bytes: ${CHECKPOINT_BYTES}
           - checkpoint SHA-256: ${checkpoint_sha}
           - neural stats: ${stats}
-          - interaction was chosen externally by the caregiver after observing prior behavior; the brain received only the archived sensory events, speech and subjective time
+          - interaction was chosen externally by the caregiver after observing prior behavior; comments and blank lines were excluded from session identity, while the brain received the archived sensory events, speech and subjective time
           EOF
 
           git config user.name "Shisei Life Keeper"
