@@ -112,13 +112,15 @@ new_fn = r'''void Brain::propagate_simple_to_complex(std::uint32_t neuron) {
 '''
 s = s[:start] + new_fn + s[end:]
 
-old = '''    if (is_early_visual_neuron(cfg_, neuron)) {\n        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);\n    }\n'''
-new = '''    if (is_v1_neuron(cfg_, neuron)) {\n        end = std::min<std::uint64_t>(end, begin + kV1SparseRecurrentFanout);\n    } else if (is_early_visual_neuron(cfg_, neuron)) {\n        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);\n    }\n'''
-if old not in s: raise SystemExit('emit sparse fanout anchor missing')
-s = s.replace(old, new, 1)
-# Same policy for structural growth.
-if old not in s: raise SystemExit('association sparse fanout anchor missing')
-s = s.replace(old, new, 1)
+old_emit = '''    if (is_early_visual_neuron(cfg_, neuron)) {\n        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);\n    }\n'''
+new_emit = '''    if (is_v1_neuron(cfg_, neuron)) {\n        end = std::min<std::uint64_t>(end, begin + kV1SparseRecurrentFanout);\n    } else if (is_early_visual_neuron(cfg_, neuron)) {\n        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);\n    }\n'''
+if old_emit not in s: raise SystemExit('emit sparse fanout anchor missing')
+s = s.replace(old_emit, new_emit, 1)
+
+old_assoc = '''    if (is_early_visual_neuron(cfg_, source)) {\n        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);\n    }\n'''
+new_assoc = '''    if (is_v1_neuron(cfg_, source)) {\n        end = std::min<std::uint64_t>(end, begin + kV1SparseRecurrentFanout);\n    } else if (is_early_visual_neuron(cfg_, source)) {\n        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);\n    }\n'''
+if old_assoc not in s: raise SystemExit('association sparse fanout anchor missing')
+s = s.replace(old_assoc, new_assoc, 1)
 
 s = s.replace('is_disparity_neuron(cfg_, neuron) ? -60.0F :\n            (is_simple_neuron(cfg_, neuron) || is_complex_neuron(cfg_, neuron)) ? -58.5F :',
               'is_disparity_neuron(cfg_, neuron) ? -60.0F :\n            (is_simple_neuron(cfg_, neuron) || is_complex_neuron(cfg_, neuron)) ? -59.2F :', 1)
