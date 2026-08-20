@@ -5,6 +5,7 @@ on:
     branches: [visual-detail-v2-dev]
     paths:
       - .github/scripts/apply_visual_detail_v2.py
+      - .github/scripts/diagnose_visual_detail_v2.py
       - .github/workflows/visual_detail_v2_validate.yml
   pull_request:
     branches: [main]
@@ -26,6 +27,9 @@ jobs:
         run: |
           if ! grep -q 'visual_world_prediction_' include/shisei/brain.hpp; then
             python3 .github/scripts/apply_visual_detail_v2.py
+          fi
+          if ! grep -q 'face_diag base=' tests/visual_detail_v2.cpp; then
+            python3 .github/scripts/diagnose_visual_detail_v2.py
           fi
       - name: Build, test, benchmark and persist report
         shell: bash
@@ -49,11 +53,13 @@ jobs:
             echo '```'
           } >> "$report"
 
-          if [ $rc -eq 0 ]; then
+          # Always run the focused benchmark after a successful build so a
+          # failing assertion still leaves its diagnostic numbers in the report.
+          if [ -x ./build-vd2/shisei_visual_detail_v2 ]; then
             ./build-vd2/shisei_visual_detail_v2 > /tmp/vd2.log 2>&1
             probe=$?
             { echo; echo '## Fine-detail benchmark'; cat /tmp/vd2.log; } >> "$report"
-            [ $probe -ne 0 ] && rc=$probe
+            if [ $rc -eq 0 ] && [ $probe -ne 0 ]; then rc=$probe; fi
           fi
 
           if [ $rc -eq 0 ]; then
