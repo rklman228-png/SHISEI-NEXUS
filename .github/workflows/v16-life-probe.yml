@@ -1,0 +1,60 @@
+name: Shisei v1.6 Life Probe
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-life-object-contrast:
+    if: github.head_ref == 'interference-aware-recall-v16'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Load immutable copies of current canonical life
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/base.chk
+          cp /tmp/base.chk /tmp/object-a.chk
+          cp /tmp/base.chk /tmp/object-b.chk
+          cp /tmp/base.chk /tmp/novel.chk
+          sha256sum /tmp/base.chk
+
+      - name: Build v1.6 nursery
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_nursery
+
+      - name: Probe two learned identities and a novel identity from identical state
+        shell: bash
+        run: |
+          set -euo pipefail
+          # All three probes use the exact same never-before-used context factors.
+          # Only the first sensory factor differs. No speech, reward, correction,
+          # requested response or canonical-life write occurs.
+          printf 'SENSE\t0xBA110001\t0x71000006\t0x81000005\nWAIT\t300\nWAIT\t800\n' > /tmp/a.tsv
+          printf 'SENSE\t0xC0BE0001\t0x71000006\t0x81000005\nWAIT\t300\nWAIT\t800\n' > /tmp/b.tsv
+          printf 'SENSE\t0xD00D0001\t0x71000006\t0x81000005\nWAIT\t300\nWAIT\t800\n' > /tmp/novel.tsv
+
+          echo '=== learned identity A ==='
+          ./build/shisei_nursery --session /tmp/object-a.chk /tmp/a.tsv | tee /tmp/a.log
+          echo '=== learned identity B ==='
+          ./build/shisei_nursery --session /tmp/object-b.chk /tmp/b.tsv | tee /tmp/b.log
+          echo '=== novel identity control ==='
+          ./build/shisei_nursery --session /tmp/novel.chk /tmp/novel.tsv | tee /tmp/novel.log
+
+          echo '=== outputs only ==='
+          echo '[A]'
+          grep '^Shisei:' /tmp/a.log || true
+          echo '[B]'
+          grep '^Shisei:' /tmp/b.log || true
+          echo '[novel]'
+          grep '^Shisei:' /tmp/novel.log || true
