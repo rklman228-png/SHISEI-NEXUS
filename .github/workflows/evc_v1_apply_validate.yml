@@ -1,0 +1,112 @@
+name: Early Visual Cortex v1 apply and validate
+
+on:
+  push:
+    branches: [early-visual-cortex-v1]
+    paths:
+      - .github/scripts/apply_early_visual_cortex_v1.py
+      - .github/workflows/evc_v1_apply_validate.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply-validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: early-visual-cortex-v1
+          fetch-depth: 1
+      - name: Apply source patch
+        run: python3 .github/scripts/apply_early_visual_cortex_v1.py
+      - name: Build, test, benchmark, and publish result
+        shell: bash
+        run: |
+          set +e
+          mkdir -p diagnostics
+          report=diagnostics/early_visual_cortex_v1_latest.md
+          echo '# Early Visual Cortex v1 validation' > "$report"
+          echo >> "$report"
+          echo "source_parent=${GITHUB_SHA}" >> "$report"
+          echo >> "$report"
+
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON > /tmp/configure.log 2>&1
+          rc=$?
+          if [ $rc -eq 0 ]; then
+            cmake --build build --parallel 2 > /tmp/build.log 2>&1
+            rc=$?
+          fi
+          if [ $rc -eq 0 ]; then
+            ctest --test-dir build --output-on-failure > /tmp/ctest.log 2>&1
+            rc=$?
+          fi
+
+          echo "build_test_rc=$rc" >> "$report"
+          echo '```' >> "$report"
+          if [ -f /tmp/ctest.log ]; then tail -n 40 /tmp/ctest.log >> "$report"; fi
+          if [ $rc -ne 0 ] && [ -f /tmp/build.log ]; then tail -n 80 /tmp/build.log >> "$report"; fi
+          if [ $rc -ne 0 ] && [ -f /tmp/configure.log ]; then tail -n 40 /tmp/configure.log >> "$report"; fi
+          echo '```' >> "$report"
+
+          if [ $rc -eq 0 ]; then
+            ./build/shisei_early_visual_cortex > /tmp/evc.log 2>&1
+            probe_rc=$?
+            echo >> "$report"
+            echo '## Cortex probe' >> "$report"
+            cat /tmp/evc.log >> "$report"
+            if [ $probe_rc -ne 0 ]; then rc=$probe_rc; fi
+          fi
+
+          if [ $rc -eq 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          w=h=192; data=bytearray()
+          for y in range(h):
+              for x in range(w):
+                  g=38+((x//4+y//4)&1)*22
+                  if 54<x<138 and 54<y<138: data += bytes((165+(x%7),65+(y%5),52))
+                  else: data += bytes((g,g,g))
+          Path('/tmp/fine.ppm').write_bytes(f'P6\n{w} {h}\n255\n'.encode()+data)
+          Path('/tmp/session.tsv').write_text('SEE\tfine.ppm\t80\nWAIT\t80\n')
+          PY
+            /usr/bin/time -v ./build/shisei_nursery --birth /tmp/evc100m.chk 2> /tmp/birth.time > /tmp/birth.log
+            /usr/bin/time -v ./build/shisei_nursery --session /tmp/evc100m.chk /tmp/session.tsv 2> /tmp/vision.time > /tmp/vision.log
+            perf_rc=$?
+            echo >> "$report"
+            echo '## Full 100M performance' >> "$report"
+            grep '^World: visual frame' /tmp/vision.log >> "$report"
+            grep '^subjective_ms=' /tmp/vision.log >> "$report"
+            grep 'Maximum resident set size' /tmp/vision.time >> "$report"
+            grep 'Elapsed (wall clock) time' /tmp/vision.time >> "$report"
+            if [ $perf_rc -ne 0 ]; then rc=$perf_rc; fi
+          fi
+
+          if [ $rc -eq 0 ]; then
+            git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+            git show origin/life:state/shisei.chk > /tmp/canonical.chk
+            before=$(sha256sum /tmp/canonical.chk | awk '{print $1}')
+            ./build/shisei_vision_v4_probe /tmp/canonical.chk > /tmp/life.log 2>&1
+            life_rc=$?
+            after=$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')
+            echo >> "$report"
+            echo '## Canonical life read-only' >> "$report"
+            cat /tmp/life.log >> "$report"
+            echo "canonical_unchanged=$([ "$before" = "$after" ] && echo true || echo false)" >> "$report"
+            if [ $life_rc -ne 0 ] || [ "$before" != "$after" ]; then rc=1; fi
+          fi
+
+          echo >> "$report"
+          echo "final_rc=$rc" >> "$report"
+
+          git config user.name 'Shisei Cortex Builder'
+          git config user.email 'shisei-cortex@users.noreply.github.com'
+          git add -- diagnostics/early_visual_cortex_v1_latest.md
+          if [ $rc -eq 0 ]; then
+            git add -- include/shisei/brain.hpp src/brain_core.cpp src/brain_experience.cpp CMakeLists.txt tests/early_visual_cortex.cpp
+          fi
+          git diff --cached --check
+          git commit -m "$([ $rc -eq 0 ] && echo 'Early Visual Cortex v1: local form and binocular depth' || echo 'Record Early Visual Cortex v1 validation failure')"
+          git push origin HEAD:refs/heads/early-visual-cortex-v1
+          exit 0
