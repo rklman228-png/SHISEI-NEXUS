@@ -1,21 +1,21 @@
 # Visual Detail Cortex v2 validation
 
-source_parent=ca23fd842df42dae0d26109b0ae073b0fe62e8ae
+source_parent=ce9c8b4d74f531ad2c384abe0c91a9a9d3ebd267
 
 test_rc=8
 ```
 Internal ctest changing into directory: /home/runner/work/qwenfor/qwenfor/build-vd2
 Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  1: shisei_smoke
- 1/13 Test  #1: shisei_smoke .....................   Passed    0.01 sec
+ 1/13 Test  #1: shisei_smoke .....................   Passed    0.02 sec
       Start  2: shisei_development
- 2/13 Test  #2: shisei_development ...............   Passed    0.35 sec
+ 2/13 Test  #2: shisei_development ...............   Passed    0.53 sec
       Start  3: shisei_sensorimotor
- 3/13 Test  #3: shisei_sensorimotor ..............   Passed    0.00 sec
+ 3/13 Test  #3: shisei_sensorimotor ..............   Passed    0.01 sec
       Start  4: shisei_sensorimotor_scale
- 4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.03 sec
+ 4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.05 sec
       Start  5: shisei_motor_repertoire
- 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.29 sec
+ 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.53 sec
       Start  6: shisei_episodic_binding
  6/13 Test  #6: shisei_episodic_binding ..........   Passed    0.00 sec
       Start  7: shisei_temporal_episode
@@ -23,29 +23,36 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  8: shisei_interference_recall
  8/13 Test  #8: shisei_interference_recall .......   Passed    0.00 sec
       Start  9: shisei_vision
- 9/13 Test  #9: shisei_vision ....................   Passed    0.16 sec
+ 9/13 Test  #9: shisei_vision ....................   Passed    0.29 sec
       Start 10: shisei_vision_state
-10/13 Test #10: shisei_vision_state ..............   Passed    0.02 sec
+10/13 Test #10: shisei_vision_state ..............   Passed    0.04 sec
       Start 11: shisei_vision_v4
-11/13 Test #11: shisei_vision_v4 .................   Passed    0.17 sec
+11/13 Test #11: shisei_vision_v4 .................   Passed    0.31 sec
       Start 12: shisei_early_visual_cortex
-12/13 Test #12: shisei_early_visual_cortex .......   Passed    0.75 sec
+12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.29 sec
       Start 13: shisei_visual_detail_v2
-13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:   5.04 sec
-face_diag base=918 gaze=924 light=1029 twin_n=912 same_gaze=0.856855 same_light=0.888458 twin=0.959315
-diff_diag mismatch_cells=1217 clusters=2 prediction_spikes=2165 error_energy=1152.76
-shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:103: int main(): Assertion `found>=5 && found<=8' failed.
+13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  14.32 sec
+face_prediction same_error=144.188 twin_error=142.765 same_mismatch=165 twin_mismatch=162
+diff_prediction control_cells=370 control_clusters=6 control_energy=358.28 changed_cells=373 changed_clusters=5 changed_energy=393.622 spikes=496
+shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:100: int main(): Assertion `twin_error > same_error*1.12F + 2.0F' failed.
 
 
 92% tests passed, 1 tests failed out of 13
 
-Total Test time (real) =   6.89 sec
+Total Test time (real) =  17.52 sec
 
 The following tests FAILED:
 	 13 - shisei_visual_detail_v2 (Subprocess aborted)
 Errors while running CTest
 [  2%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_core.cpp.o
 [  4%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_motor.cpp.o
+/home/runner/work/qwenfor/qwenfor/src/brain_core.cpp: In member function ‘bool shisei::Brain::finalize_visual_detail_frame()’:
+/home/runner/work/qwenfor/qwenfor/src/brain_core.cpp:428:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+  428 |             if(forward>900)forward=0;if(reverse>900)reverse=0;const float error=std::max(forward,reverse);
+      |             ^~
+/home/runner/work/qwenfor/qwenfor/src/brain_core.cpp:428:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  428 |             if(forward>900)forward=0;if(reverse>900)reverse=0;const float error=std::max(forward,reverse);
+      |                                      ^~
 [  6%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_experience.cpp.o
 [  8%] Building CXX object CMakeFiles/shisei_core.dir/src/memory.cpp.o
 [ 11%] Building CXX object CMakeFiles/shisei_core.dir/src/checkpoint.cpp.o
@@ -115,14 +122,14 @@ Errors while running CTest
 -- Check for working CXX compiler: /usr/bin/c++ - skipped
 -- Detecting CXX compile features
 -- Detecting CXX compile features - done
--- Configuring done (1.0s)
+-- Configuring done (1.1s)
 -- Generating done (0.0s)
 -- Build files have been written to: /home/runner/work/qwenfor/qwenfor/build-vd2
 ```
 
 ## Fine-detail benchmark
-face_diag base=918 gaze=924 light=1029 twin_n=912 same_gaze=0.856855 same_light=0.888458 twin=0.959315
-diff_diag mismatch_cells=1217 clusters=2 prediction_spikes=2165 error_energy=1152.76
-shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:103: int main(): Assertion `found>=5 && found<=8' failed.
+face_prediction same_error=144.188 twin_error=142.765 same_mismatch=165 twin_mismatch=162
+diff_prediction control_cells=370 control_clusters=6 control_energy=358.28 changed_cells=373 changed_clusters=5 changed_energy=393.622 spikes=496
+shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:100: int main(): Assertion `twin_error > same_error*1.12F + 2.0F' failed.
 
 final_rc=8
