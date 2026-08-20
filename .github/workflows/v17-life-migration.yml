@@ -1,0 +1,52 @@
+name: Shisei v1.7 Life Migration
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-v9-to-v10:
+    if: github.head_ref == 'temporal-cue-recall-v17'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Load immutable current canonical life
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI09"
+          sha256sum /tmp/shisei.chk
+
+      - name: Build v1.7 nursery
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_nursery
+
+      - name: Migrate the copy without inventing lived events
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'WAIT\t1\n' > /tmp/migrate.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/migrate.tsv | tee /tmp/migrate.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI10"
+          bytes=$(stat -c%s /tmp/shisei.chk)
+          echo "v10_checkpoint_bytes=$bytes"
+          test "$bytes" -lt 94371840
+
+      - name: Reload the migrated life copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'WAIT\t1\n' > /tmp/reload.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/reload.tsv | tee /tmp/reload.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI10"
+          grep '^subjective_ms=' /tmp/reload.log
