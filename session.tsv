@@ -1,6 +1,14 @@
-# First canonical post-v1.6 contrast. The two previously encountered stable identities appear in the same never-before-used context, without speech, requested response, correction or reward. The experience tests whether the new interference-aware recall remains separated during one continuous lived scene, then allows consolidation during sleep.
-SENSE	0xBA110001	0x71000007	0x81000006
-WAIT	320
-SENSE	0xC0BE0001	0x71000007	0x81000006
-WAIT	420
-SLEEP	1400
+# First canonical causal experience. The familiar A identity appears in a stable pre-state, then during a repeated intervention-pattern, then in a changed post-state. The same transition is experienced again in a different context. No language, requested response, correctness signal or reward is supplied; the brain only receives the sensory sequence and subjective time.
+SENSE	0xBA110001	0x57A70001	0x71000008
+WAIT	180
+SENSE	0xBA110001	0xAC710001	0x71000008
+WAIT	160
+SENSE	0xBA110001	0x57A70002	0x71000009
+WAIT	650
+SENSE	0xBA110001	0x57A70001	0x7100000A
+WAIT	190
+SENSE	0xBA110001	0xAC710001	0x7100000A
+WAIT	170
+SENSE	0xBA110001	0x57A70002	0x7100000B
+WAIT	850
+SLEEP	1600
