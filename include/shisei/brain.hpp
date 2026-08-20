@@ -57,6 +57,18 @@ struct EyeMotorTelemetry {
     std::array<std::uint16_t, 4> votes{};
 };
 
+// Developer telemetry for the early visual pathway. These are neural spike
+// populations only; no object/category labels exist here.
+struct EarlyVisionTelemetry {
+    std::uint64_t frame_started_ms = 0;
+    std::vector<std::uint32_t> v1_cells;
+    std::vector<std::uint32_t> simple_cells;
+    std::vector<std::uint32_t> complex_cells;
+    std::vector<std::uint32_t> disparity_cells;
+    std::array<std::uint32_t, 4> orientation_spikes{};
+    std::array<std::uint32_t, 9> disparity_spikes{};
+};
+
 class Brain {
 public:
     explicit Brain(BrainConfig cfg);
@@ -72,6 +84,10 @@ public:
     VisionResult present_visual_frame(const RgbFrame& frame,
                                       std::uint32_t frame_ms = 40,
                                       bool collect_debug = false);
+    VisionResult present_visual_stereo_frame(const RgbFrame& left,
+                                             const RgbFrame& right,
+                                             std::uint32_t frame_ms = 40,
+                                             bool collect_debug = false);
     void set_gaze(float x, float y) noexcept {
         vision_.set_gaze(x, y);
         legacy_vision_.set_gaze(x, y);
@@ -100,6 +116,9 @@ public:
     }
     [[nodiscard]] const EyeMotorTelemetry& eye_motor_telemetry() const noexcept {
         return eye_motor_telemetry_;
+    }
+    [[nodiscard]] const EarlyVisionTelemetry& early_vision_telemetry() const noexcept {
+        return early_vision_telemetry_;
     }
     [[nodiscard]] std::size_t modified_synapse_count() const noexcept { return dirty_edges_.size(); }
 
@@ -139,6 +158,10 @@ private:
     void configure_vision_anatomy();
     [[nodiscard]] bool high_res_vision_enabled() const noexcept;
     void project_visual_afferent(const RetinalSpike& spike);
+    void reset_early_vision_telemetry();
+    void record_early_visual_spike(std::uint32_t neuron);
+    void propagate_v1_to_simple(std::uint32_t neuron);
+    void propagate_simple_to_complex(std::uint32_t neuron);
 
     [[nodiscard]] std::uint32_t motor_begin() const noexcept;
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
@@ -164,6 +187,9 @@ private:
     TextCodec text_;
     VisionSystem vision_;
     VisionSystem legacy_vision_;
+    std::vector<std::uint32_t> visual_last_afferent_ms_;
+    std::vector<float> visual_last_afferent_response_;
+    EarlyVisionTelemetry early_vision_telemetry_{};
     TierManager tiers_;
     MemorySystem memory_;
     XorShift64 maintenance_rng_;
@@ -205,6 +231,7 @@ private:
     std::string motor_output_;
     std::uint64_t next_motor_decode_ms_ = 0;
     std::uint64_t motor_suppress_until_ms_ = 0;
+    std::uint64_t next_motor_exploration_ms_ = 0;
     std::uint64_t last_motor_emit_ms_ = 0;
     std::uint8_t last_motor_byte_ = 0;
     bool have_last_motor_byte_ = false;
