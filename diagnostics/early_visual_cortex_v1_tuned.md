@@ -1,6 +1,6 @@
 # Early Visual Cortex v1 tuned validation
 
-source_parent=5e784b4f0e823d17c1ced783f8e04068a159a0bc
+source_parent=6c05416a593c4a30594d96c317d6a56f202af5e3
 
 build_test_rc=8
 ```
@@ -9,15 +9,15 @@ Test project /home/runner/work/qwenfor/qwenfor/build-tuned
       Start  1: shisei_smoke
  1/12 Test  #1: shisei_smoke .....................   Passed    0.02 sec
       Start  2: shisei_development
- 2/12 Test  #2: shisei_development ...............   Passed    0.73 sec
+ 2/12 Test  #2: shisei_development ...............   Passed    0.60 sec
       Start  3: shisei_sensorimotor
- 3/12 Test  #3: shisei_sensorimotor ..............Subprocess aborted***Exception:   0.25 sec
+ 3/12 Test  #3: shisei_sensorimotor ..............Subprocess aborted***Exception:   0.20 sec
 shisei_sensorimotor: /home/runner/work/qwenfor/qwenfor/tests/sensorimotor.cpp:22: int main(): Assertion `!produced.empty()' failed.
 
       Start  4: shisei_sensorimotor_scale
- 4/12 Test  #4: shisei_sensorimotor_scale ........   Passed    0.04 sec
+ 4/12 Test  #4: shisei_sensorimotor_scale ........   Passed    0.05 sec
       Start  5: shisei_motor_repertoire
- 5/12 Test  #5: shisei_motor_repertoire ..........   Passed    1.81 sec
+ 5/12 Test  #5: shisei_motor_repertoire ..........   Passed    0.59 sec
       Start  6: shisei_episodic_binding
  6/12 Test  #6: shisei_episodic_binding ..........   Passed    0.00 sec
       Start  7: shisei_temporal_episode
@@ -25,25 +25,23 @@ shisei_sensorimotor: /home/runner/work/qwenfor/qwenfor/tests/sensorimotor.cpp:22
       Start  8: shisei_interference_recall
  8/12 Test  #8: shisei_interference_recall .......   Passed    0.00 sec
       Start  9: shisei_vision
- 9/12 Test  #9: shisei_vision ....................   Passed    0.25 sec
+ 9/12 Test  #9: shisei_vision ....................   Passed    0.29 sec
       Start 10: shisei_vision_state
-10/12 Test #10: shisei_vision_state ..............Subprocess aborted***Exception:   0.05 sec
-shisei_vision_state: /home/runner/work/qwenfor/qwenfor/tests/vision_state.cpp:30: int main(): Assertion `full.receptor_side()==96' failed.
-
+10/12 Test #10: shisei_vision_state ..............   Passed    0.04 sec
       Start 11: shisei_vision_v4
-11/12 Test #11: shisei_vision_v4 .................   Passed    0.23 sec
+11/12 Test #11: shisei_vision_v4 .................   Passed    0.27 sec
       Start 12: shisei_early_visual_cortex
-12/12 Test #12: shisei_early_visual_cortex .......Subprocess aborted***Exception:   0.61 sec
-shisei_early_visual_cortex: /home/runner/work/qwenfor/qwenfor/tests/early_visual_cortex.cpp:46: int main(): Assertion `vt.orientation_spikes[2] > vt.orientation_spikes[0]' failed.
+12/12 Test #12: shisei_early_visual_cortex .......Subprocess aborted***Exception:   0.62 sec
+orientation_raw h=[58,57,49,51] v=[49,53,49,44] simple=215/195 complex=31/26
+shisei_early_visual_cortex: /home/runner/work/qwenfor/qwenfor/tests/early_visual_cortex.cpp:47: int main(): Assertion `vt.orientation_spikes[2] > vt.orientation_spikes[0]' failed.
 
 
-75% tests passed, 3 tests failed out of 12
+83% tests passed, 2 tests failed out of 12
 
-Total Test time (real) =   4.18 sec
+Total Test time (real) =   2.75 sec
 
 The following tests FAILED:
 	  3 - shisei_sensorimotor (Subprocess aborted)
-	 10 - shisei_vision_state (Subprocess aborted)
 	 12 - shisei_early_visual_cortex (Subprocess aborted)
 Errors while running CTest
 [  2%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_core.cpp.o
@@ -114,8 +112,8 @@ Errors while running CTest
 -- Check for working CXX compiler: /usr/bin/c++ - skipped
 -- Detecting CXX compile features
 -- Detecting CXX compile features - done
--- Configuring done (2.2s)
--- Generating done (0.1s)
+-- Configuring done (0.8s)
+-- Generating done (0.0s)
 -- Build files have been written to: /home/runner/work/qwenfor/qwenfor/build-tuned
 ```
 
