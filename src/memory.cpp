@@ -168,17 +168,16 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
     if (cue.empty()) return {};
 
     // Partial pattern completion must distinguish a repeatedly useful cue from
-    // an incidental overlap. A feature that has appeared only once carries
-    // little evidence for generalization; a feature repeatedly observed with
-    // mutually coherent neural continuations earns progressively more weight.
-    // This is deliberately semantic-free: no object, word, speaker, position,
-    // or world-factor labels are visible here.
+    // incidental overlap. Each current cue neuron accumulates evidence from
+    // previous episodes that contained it. No semantic labels are visible here.
     struct CueEvidence {
         std::uint32_t support = 0;
+        std::vector<const Episode*> samples;
         const Episode* prototype = nullptr;
-        float coherence_sum = 0.0F;
+        float coherence = 0.0F;
     };
 
+    constexpr std::size_t kPrototypeSamples = 12;
     std::vector<CueEvidence> evidence(cue.size());
     const std::size_t evidence_scan = std::min<std::size_t>(episodes_.size(), 2048);
     for (std::size_t k = 0; k < evidence_scan; ++k) {
@@ -186,37 +185,52 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
         for (std::size_t i = 0; i < cue.size(); ++i) {
             if (!std::binary_search(e.cue.begin(), e.cue.end(), cue[i])) continue;
             auto& stat = evidence[i];
-            if (stat.prototype) {
-                stat.coherence_sum += overlap(e.engram, stat.prototype->engram);
-            } else {
-                stat.prototype = &e;
-            }
             ++stat.support;
+            if (stat.samples.size() < kPrototypeSamples) stat.samples.push_back(&e);
         }
+    }
+
+    // A cue feature's expected continuation is represented by a medoid of its
+    // recent occurrences: the lived episode most mutually consistent with the
+    // others. This lets repeated coherent experience outweigh a newer outlier
+    // without erasing that outlier from autobiographical memory.
+    for (auto& stat : evidence) {
+        if (stat.samples.empty()) continue;
+        stat.prototype = stat.samples.front();
+        if (stat.samples.size() == 1) continue;
+
+        float best_sum = -1.0F;
+        for (const auto* candidate : stat.samples) {
+            float sum = 0.0F;
+            for (const auto* other : stat.samples) {
+                if (candidate == other) continue;
+                sum += overlap(candidate->engram, other->engram);
+            }
+            if (sum > best_sum) {
+                best_sum = sum;
+                stat.prototype = candidate;
+            }
+        }
+        stat.coherence = std::clamp(
+            best_sum / static_cast<float>(stat.samples.size() - 1U), 0.0F, 1.0F);
     }
 
     std::vector<float> reliability(cue.size(), 0.0F);
     for (std::size_t i = 0; i < cue.size(); ++i) {
         const auto support = evidence[i].support;
-        if (support == 0) {
-            reliability[i] = 0.0F;
-            continue;
-        }
+        if (support == 0) continue;
         if (support == 1) {
             reliability[i] = 0.02F;
             continue;
         }
-
-        const float coherence = std::clamp(
-            evidence[i].coherence_sum / static_cast<float>(support - 1U), 0.0F, 1.0F);
         if (support == 2) {
-            reliability[i] = 0.08F + 0.12F * coherence;
+            reliability[i] = 0.08F + 0.12F * evidence[i].coherence;
             continue;
         }
-
         reliability[i] = std::min(
             1.0F,
-            0.55F + 0.30F * coherence + 0.05F * static_cast<float>(support - 3U));
+            0.55F + 0.30F * evidence[i].coherence +
+                0.05F * static_cast<float>(support - 3U));
     }
 
     Episode* best = nullptr;
@@ -226,16 +240,19 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
         float recall_evidence = 0.0F;
 
         // Exact or near-exact one-shot recollection remains possible. Learned
-        // reliability is required only when the brain generalizes from a
-        // partial cue into a different situation.
+        // reliability and continuation coherence are required only when the
+        // brain generalizes from a partial cue into a changed situation.
         if (raw_similarity >= 0.92F) {
             recall_evidence = raw_similarity;
         } else {
             float weighted_common = 0.0F;
             for (std::size_t i = 0; i < cue.size(); ++i) {
-                if (std::binary_search(e.cue.begin(), e.cue.end(), cue[i])) {
-                    weighted_common += reliability[i];
+                if (!std::binary_search(e.cue.begin(), e.cue.end(), cue[i])) continue;
+                float continuation_match = 0.0F;
+                if (evidence[i].prototype) {
+                    continuation_match = overlap(e.engram, evidence[i].prototype->engram);
                 }
+                weighted_common += reliability[i] * (0.25F + 0.75F * continuation_match);
             }
             recall_evidence = weighted_common / static_cast<float>(cue.size());
         }
