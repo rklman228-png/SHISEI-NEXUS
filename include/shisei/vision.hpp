@@ -97,22 +97,38 @@ public:
     [[nodiscard]] float gaze_x() const noexcept { return gaze_x_; }
     [[nodiscard]] float gaze_y() const noexcept { return gaze_y_; }
 
+    // Monocular camera/world input. Both biological eyes receive the same
+    // external image plane; no fake parallax is injected.
     VisionResult process(const RgbFrame& frame, std::uint32_t frame_ms, bool collect_debug = false);
+
+    // True stereo path for a later two-camera / 3-D world. The two views remain
+    // separate through retina and optic nerve, as in biology; cortical fusion
+    // is learned downstream instead of being hard-coded into retinal spikes.
+    VisionResult process_stereo(const RgbFrame& left,
+                                const RgbFrame& right,
+                                std::uint32_t frame_ms,
+                                bool collect_debug = false);
 
     [[nodiscard]] const std::vector<float>& adaptation() const noexcept { return adaptation_; }
     [[nodiscard]] const std::vector<float>& previous_luminance() const noexcept { return previous_luminance_; }
     [[nodiscard]] float global_adaptation() const noexcept { return global_adaptation_; }
     [[nodiscard]] float pupil_gain() const noexcept { return pupil_gain_; }
 
-    // Older V11 checkpoints contain the same two retinal planes at a smaller
-    // resolution. restore_state() resamples those physiological fields onto the
-    // current receptor mosaic rather than discarding the lived light history.
     void restore_state(float gaze_x,
                        float gaze_y,
                        std::vector<float> adaptation,
                        std::vector<float> previous_luminance,
                        float global_adaptation = -1.0F,
                        float pupil_gain = -1.0F);
+
+    // Developer reconstruction only. It back-projects the two sampled retinas
+    // into one gaze-centred visual field. Shisei never receives this RGB image;
+    // her brain receives only retinal spikes.
+    static RgbFrame reconstruct_binocular_percept(const VisionDebugFrame& debug,
+                                                   float gaze_x,
+                                                   float gaze_y,
+                                                   std::uint32_t width,
+                                                   std::uint32_t height);
 
     static RgbFrame load_ppm(const std::filesystem::path& path);
     static void save_ppm(const std::filesystem::path& path, const RgbFrame& frame);
