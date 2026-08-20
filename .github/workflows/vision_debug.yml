@@ -1,0 +1,35 @@
+name: Shisei Vision Debug
+
+on:
+  pull_request:
+    paths:
+      - 'include/shisei/vision.hpp'
+      - 'src/vision.cpp'
+      - 'src/vision_probe.cpp'
+      - 'src/brain_experience.cpp'
+      - 'tests/vision.cpp'
+      - 'CMakeLists.txt'
+      - '.github/workflows/vision_debug.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  render-retina:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+      - name: Build vision probe and regression
+        run: cmake --build build --parallel 2 --target shisei_vision_probe shisei_vision
+      - name: Run vision regression
+        run: ./build/shisei_vision
+      - name: Render inspectable retina chain
+        run: ./build/shisei_vision_probe vision_debug
+      - name: Upload retina report
+        uses: actions/upload-artifact@v4
+        with:
+          name: shisei-retina-debug
+          path: vision_debug/
+          if-no-files-found: error
