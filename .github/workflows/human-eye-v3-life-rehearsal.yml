@@ -1,0 +1,70 @@
+name: Shisei Human Eye v3 Life Rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-v11-retina-expansion:
+    if: github.head_ref == 'human-eye-v3-binocular'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Freeze current canonical life copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+          sha256sum /tmp/shisei.chk | tee /tmp/before.sha
+
+      - name: Build Human Eye v3 engine
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_nursery shisei_vision_probe shisei_percept_probe
+
+      - name: Expand only disposable retinal physiology to 192x192 per eye
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'WAIT\t1\n' > /tmp/migrate.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/migrate.tsv | tee /tmp/migrate.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+          bytes=$(stat -c%s /tmp/shisei.chk)
+          echo "expanded_checkpoint_bytes=$bytes"
+          test "$bytes" -lt 94371840
+          grep '^subjective_ms=' /tmp/migrate.log
+
+      - name: Reload expanded eye state
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'WAIT\t1\n' > /tmp/reload.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/reload.tsv | tee /tmp/reload.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+          grep '^subjective_ms=' /tmp/reload.log
+
+      - name: Verify Human Eye v3 anatomy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/shisei_vision_probe /tmp/human-eye-v3 | tee /tmp/vision.log
+          grep 'receptor_side=192' /tmp/vision.log
+          grep 'afferents=1936' /tmp/vision.log
+
+      - name: Prove canonical life was never mutated
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/canonical-after.chk
+          sha256sum /tmp/canonical-after.chk | tee /tmp/after.sha
+          test "$(cut -d' ' -f1 /tmp/before.sha)" = "$(cut -d' ' -f1 /tmp/after.sha)"
