@@ -21,6 +21,11 @@ struct Episode {
     float salience = 0.25F;
     std::uint32_t recalls = 0;
     std::vector<std::uint32_t> cue;
+    // Sensory retrieval cues sampled through the lived scene. Unlike `cue`,
+    // which preserves the opening snapshot for backwards compatibility and
+    // one-shot recall, this trace lets a later event match the middle of a
+    // remembered trajectory and continue from there.
+    std::vector<TimedEngramNode> cue_trace;
     std::vector<std::uint32_t> engram;
     std::vector<TimedEngramNode> trace;
 };
@@ -28,6 +33,7 @@ struct Episode {
 struct Recall {
     const Episode* episode = nullptr;
     float similarity = 0.0F;
+    std::uint16_t matched_offset_ms = 0;
 };
 
 class MemorySystem {
@@ -49,7 +55,8 @@ public:
 
     // Lived events carry the first-spike time of each recruited neuron relative
     // to that event. Close events can then form one scene without throwing away
-    // the order in which its neural populations became active.
+    // the order in which its neural populations or sensory retrieval cues
+    // became active.
     void record(std::uint64_t now_ms,
                 std::uint64_t event_start_ms,
                 std::span<const std::uint32_t> cue,
