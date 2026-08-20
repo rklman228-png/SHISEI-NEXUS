@@ -35,12 +35,13 @@ jobs:
             cp -a visual_inputs /tmp/caregiver-bundle/visual_inputs
           fi
 
-          # Binary source images may be stored as base64 chunks outside
-          # visual_inputs so staging commits cannot accidentally trigger a
-          # caregiver experience. A final session.tsv change activates them.
-          if compgen -G 'caregiver_staging/*.jpeg.b64.*' > /dev/null; then
+          # Exact binary source images live outside visual_inputs so staging
+          # commits cannot accidentally become lived caregiver experiences.
+          if compgen -G 'caregiver_staging/user_red_ball.jpeg.xz.b64.*' > /dev/null; then
             mkdir -p /tmp/caregiver-bundle/visual_inputs
-            cat caregiver_staging/*.jpeg.b64.* | base64 -d > /tmp/caregiver-source.jpeg
+            cat caregiver_staging/user_red_ball.jpeg.xz.b64.* | base64 -d > /tmp/caregiver-source.jpeg.xz
+            test "$(sha256sum /tmp/caregiver-source.jpeg.xz | awk '{print $1}')" = "4233736e757fee103fab5076e30e0bec17f8524bcabeebc834bce15c9eb290b3"
+            xz -dc /tmp/caregiver-source.jpeg.xz > /tmp/caregiver-source.jpeg
             test "$(sha256sum /tmp/caregiver-source.jpeg | awk '{print $1}')" = "8edc769cb9a5a404eff3f87083df2a033828769874dbeca84e77024af34168cd"
             ffmpeg -hide_banner -loglevel error -y -i /tmp/caregiver-source.jpeg \
               -vf scale=192:192:flags=lanczos -frames:v 1 \
@@ -83,7 +84,7 @@ jobs:
           git worktree add --detach /tmp/shisei-source origin/main
           cmake -S /tmp/shisei-source -B /tmp/shisei-build \
             -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
-          cmake --build /tmp/shisei-build --parallel 2 --target shisei_nursery
+          cmake --build /tmp/shisei-build --parallel 2 --target shisei_nursery shisei_percept_probe
 
       - name: Live caregiver interaction
         shell: bash
@@ -97,6 +98,20 @@ jobs:
           test "$bytes" -lt 94371840
           sha256sum /tmp/shisei.chk | awk '{print $1}' > /tmp/checkpoint.sha256
           grep '^subjective_ms=' /tmp/shisei_session.log | tail -1 > /tmp/session.stats || true
+
+          if [ -f /tmp/caregiver-bundle/visual_inputs/user_red_ball.ppm ]; then
+            /tmp/shisei-build/shisei_percept_probe \
+              /tmp/caregiver-bundle/visual_inputs/user_red_ball.ppm \
+              /tmp/shisei-fused-percept.ppm | tee /tmp/percept.log
+          fi
+
+      - name: Upload unified percept telemetry
+        if: ${{ hashFiles('caregiver_staging/user_red_ball.jpeg.xz.b64.*') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shisei-user-fused-percept
+          path: /tmp/shisei-fused-percept.ppm
+          if-no-files-found: error
 
       - name: Persist the same life
         shell: bash
