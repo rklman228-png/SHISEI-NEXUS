@@ -7,10 +7,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: human-eye-v4-source-apply
+  cancel-in-progress: true
+
 jobs:
   apply:
     if: github.head_ref == 'human-eye-v4-48x48'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
