@@ -1,9 +1,49 @@
 # Visual Detail Cortex v2 validation
 
-source_parent=23a27a6932c00988027602c5c0992aa9420fe6ca
+source_parent=ca23fd842df42dae0d26109b0ae073b0fe62e8ae
 
-test_rc=2
+test_rc=8
 ```
+Internal ctest changing into directory: /home/runner/work/qwenfor/qwenfor/build-vd2
+Test project /home/runner/work/qwenfor/qwenfor/build-vd2
+      Start  1: shisei_smoke
+ 1/13 Test  #1: shisei_smoke .....................   Passed    0.01 sec
+      Start  2: shisei_development
+ 2/13 Test  #2: shisei_development ...............   Passed    0.35 sec
+      Start  3: shisei_sensorimotor
+ 3/13 Test  #3: shisei_sensorimotor ..............   Passed    0.00 sec
+      Start  4: shisei_sensorimotor_scale
+ 4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.03 sec
+      Start  5: shisei_motor_repertoire
+ 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.29 sec
+      Start  6: shisei_episodic_binding
+ 6/13 Test  #6: shisei_episodic_binding ..........   Passed    0.00 sec
+      Start  7: shisei_temporal_episode
+ 7/13 Test  #7: shisei_temporal_episode ..........   Passed    0.00 sec
+      Start  8: shisei_interference_recall
+ 8/13 Test  #8: shisei_interference_recall .......   Passed    0.00 sec
+      Start  9: shisei_vision
+ 9/13 Test  #9: shisei_vision ....................   Passed    0.16 sec
+      Start 10: shisei_vision_state
+10/13 Test #10: shisei_vision_state ..............   Passed    0.02 sec
+      Start 11: shisei_vision_v4
+11/13 Test #11: shisei_vision_v4 .................   Passed    0.17 sec
+      Start 12: shisei_early_visual_cortex
+12/13 Test #12: shisei_early_visual_cortex .......   Passed    0.75 sec
+      Start 13: shisei_visual_detail_v2
+13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:   5.04 sec
+face_diag base=918 gaze=924 light=1029 twin_n=912 same_gaze=0.856855 same_light=0.888458 twin=0.959315
+diff_diag mismatch_cells=1217 clusters=2 prediction_spikes=2165 error_energy=1152.76
+shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:103: int main(): Assertion `found>=5 && found<=8' failed.
+
+
+92% tests passed, 1 tests failed out of 13
+
+Total Test time (real) =   6.89 sec
+
+The following tests FAILED:
+	 13 - shisei_visual_detail_v2 (Subprocess aborted)
+Errors while running CTest
 [  2%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_core.cpp.o
 [  4%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_motor.cpp.o
 [  6%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_experience.cpp.o
@@ -65,106 +105,24 @@ test_rc=2
 [ 93%] Linking CXX executable shisei_vision_v4
 [ 93%] Built target shisei_vision_v4
 [ 95%] Building CXX object CMakeFiles/shisei_visual_detail_v2.dir/tests/visual_detail_v2.cpp.o
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp: In function ‘int main()’:
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:96:48: error: conflicting declaration ‘const std::array<std::pair<float, float>, 5> gaze’
-   96 |     const std::array<std::pair<float,float>,5> gaze{{{.27F,.27F},{.74F,.27F},{.50F,.50F},{.27F,.74F},{.74F,.74F}}};
-      |                                                ^~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:82:19: note: previous declaration as ‘shisei::Brain gaze’
-   82 |     shisei::Brain gaze(cfg());gaze.initialize();gaze.set_gaze(.53F,.50F);gaze.present_visual_frame(face_like(false,0),85,false);auto tg=gaze.early_vision_telemetry();
-      |                   ^~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:97:51: error: ‘begin’ was not declared in this scope
-   97 |     for(int pass=0;pass<2;++pass)for(auto [gx,gy]:gaze){d.set_gaze(gx,gy);d.present_visual_frame(base,80,false);}
-      |                                                   ^~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:97:51: note: suggested alternatives:
-In file included from /usr/include/c++/13/vector:69,
-                 from /home/runner/work/qwenfor/qwenfor/include/shisei/event_queue.hpp:4,
-                 from /home/runner/work/qwenfor/qwenfor/include/shisei/brain.hpp:4,
-                 from /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:1:
-/usr/include/c++/13/bits/range_access.h:114:37: note:   ‘std::begin’
-  114 |   template<typename _Tp> const _Tp* begin(const valarray<_Tp>&) noexcept;
-      |                                     ^~~~~
-In file included from /usr/include/c++/13/bits/ranges_util.h:34,
-                 from /usr/include/c++/13/tuple:44,
-                 from /usr/include/c++/13/bits/uses_allocator_args.h:38,
-                 from /usr/include/c++/13/bits/memory_resource.h:41,
-                 from /usr/include/c++/13/vector:80:
-/usr/include/c++/13/bits/ranges_base.h:489:44: note:   ‘std::ranges::__cust::begin’
-  489 |     inline constexpr __cust_access::_Begin begin{};
-      |                                            ^~~~~
-In file included from /usr/include/c++/13/filesystem:50,
-                 from /home/runner/work/qwenfor/qwenfor/include/shisei/vision.hpp:7,
-                 from /home/runner/work/qwenfor/qwenfor/include/shisei/brain.hpp:10:
-/usr/include/c++/13/bits/fs_dir.h:607:3: note:   ‘std::filesystem::__cxx11::begin’
-  607 |   begin(recursive_directory_iterator __iter) noexcept
-      |   ^~~~~
-In file included from /usr/include/c++/13/bits/stl_iterator_base_types.h:71,
-                 from /usr/include/c++/13/bits/stl_algobase.h:65,
-                 from /usr/include/c++/13/vector:62:
-/usr/include/c++/13/bits/iterator_concepts.h:984:10: note:   ‘std::ranges::__cust_access::begin’
-  984 |     void begin(const auto&) = delete;
-      |          ^~~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:97:51: error: ‘end’ was not declared in this scope
-   97 |     for(int pass=0;pass<2;++pass)for(auto [gx,gy]:gaze){d.set_gaze(gx,gy);d.present_visual_frame(base,80,false);}
-      |                                                   ^~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:97:51: note: suggested alternatives:
-/usr/include/c++/13/bits/range_access.h:116:37: note:   ‘std::end’
-  116 |   template<typename _Tp> const _Tp* end(const valarray<_Tp>&) noexcept;
-      |                                     ^~~
-/usr/include/c++/13/bits/ranges_base.h:490:42: note:   ‘std::ranges::__cust::end’
-  490 |     inline constexpr __cust_access::_End end{};
-      |                                          ^~~
-/usr/include/c++/13/bits/fs_dir.h:612:3: note:   ‘std::filesystem::__cxx11::end’
-  612 |   end(recursive_directory_iterator) noexcept
-      |   ^~~
-/usr/include/c++/13/bits/ranges_base.h:137:10: note:   ‘std::ranges::__cust_access::end’
-  137 |     void end(const auto&) = delete;
-      |          ^~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:99:22: error: ‘begin’ was not declared in this scope
-   99 |     for(auto [gx,gy]:gaze){d.set_gaze(gx,gy);d.present_visual_frame(changed,80,false);auto t=d.early_vision_telemetry();mismatch.insert(mismatch.end(),t.mismatch_world_cells.begin(),t.mismatch_world_cells.end());error_spikes+=t.prediction_error_cells.size();error_energy+=t.prediction_error_energy;}
-      |                      ^~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:99:22: note: suggested alternatives:
-/usr/include/c++/13/bits/range_access.h:114:37: note:   ‘std::begin’
-  114 |   template<typename _Tp> const _Tp* begin(const valarray<_Tp>&) noexcept;
-      |                                     ^~~~~
-/usr/include/c++/13/bits/ranges_base.h:489:44: note:   ‘std::ranges::__cust::begin’
-  489 |     inline constexpr __cust_access::_Begin begin{};
-      |                                            ^~~~~
-/usr/include/c++/13/bits/fs_dir.h:607:3: note:   ‘std::filesystem::__cxx11::begin’
-  607 |   begin(recursive_directory_iterator __iter) noexcept
-      |   ^~~~~
-/usr/include/c++/13/bits/iterator_concepts.h:984:10: note:   ‘std::ranges::__cust_access::begin’
-  984 |     void begin(const auto&) = delete;
-      |          ^~~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:99:22: error: ‘end’ was not declared in this scope
-   99 |     for(auto [gx,gy]:gaze){d.set_gaze(gx,gy);d.present_visual_frame(changed,80,false);auto t=d.early_vision_telemetry();mismatch.insert(mismatch.end(),t.mismatch_world_cells.begin(),t.mismatch_world_cells.end());error_spikes+=t.prediction_error_cells.size();error_energy+=t.prediction_error_energy;}
-      |                      ^~~~
-/home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:99:22: note: suggested alternatives:
-/usr/include/c++/13/bits/range_access.h:116:37: note:   ‘std::end’
-  116 |   template<typename _Tp> const _Tp* end(const valarray<_Tp>&) noexcept;
-      |                                     ^~~
-/usr/include/c++/13/bits/ranges_base.h:490:42: note:   ‘std::ranges::__cust::end’
-  490 |     inline constexpr __cust_access::_End end{};
-      |                                          ^~~
-/usr/include/c++/13/bits/fs_dir.h:612:3: note:   ‘std::filesystem::__cxx11::end’
-  612 |   end(recursive_directory_iterator) noexcept
-      |   ^~~
-/usr/include/c++/13/bits/ranges_base.h:137:10: note:   ‘std::ranges::__cust_access::end’
-  137 |     void end(const auto&) = delete;
-      |          ^~~
 [ 97%] Linking CXX executable shisei_early_visual_cortex
 [ 97%] Built target shisei_early_visual_cortex
-gmake[2]: *** [CMakeFiles/shisei_visual_detail_v2.dir/build.make:79: CMakeFiles/shisei_visual_detail_v2.dir/tests/visual_detail_v2.cpp.o] Error 1
-gmake[1]: *** [CMakeFiles/Makefile2:752: CMakeFiles/shisei_visual_detail_v2.dir/all] Error 2
-gmake: *** [Makefile:101: all] Error 2
+[100%] Linking CXX executable shisei_visual_detail_v2
+[100%] Built target shisei_visual_detail_v2
 -- The CXX compiler identification is GNU 13.3.0
 -- Detecting CXX compiler ABI info
 -- Detecting CXX compiler ABI info - done
 -- Check for working CXX compiler: /usr/bin/c++ - skipped
 -- Detecting CXX compile features
 -- Detecting CXX compile features - done
--- Configuring done (0.2s)
+-- Configuring done (1.0s)
 -- Generating done (0.0s)
 -- Build files have been written to: /home/runner/work/qwenfor/qwenfor/build-vd2
 ```
 
-final_rc=2
+## Fine-detail benchmark
+face_diag base=918 gaze=924 light=1029 twin_n=912 same_gaze=0.856855 same_light=0.888458 twin=0.959315
+diff_diag mismatch_cells=1217 clusters=2 prediction_spikes=2165 error_energy=1152.76
+shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:103: int main(): Assertion `found>=5 && found<=8' failed.
+
+final_rc=8
