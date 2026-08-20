@@ -1,14 +1,5 @@
-# A second stable world entity is encountered in the same kinds of changing context used for the first entity. Only the identity factor differs. The engine is not told that either factor denotes an object or that the spoken sounds are names. No requested response, correctness signal or reward is supplied.
-SENSE	0xC0BE0001	0x71000001	0x81000001
-WAIT	230
-SAY	cube
-WAIT	660
-SENSE	0xC0BE0001	0x71000002	0x81000002
-WAIT	250
-SAY	куб
-WAIT	700
-SENSE	0xC0BE0001	0x71000003	0x81000001
-WAIT	240
-SAY	cube
-WAIT	850
-SLEEP	1400
+# Isolated concept probe A. The first stable entity appears with context factors never used during naming. No caregiver presence, speech, requested response, correctness signal or reward is supplied.
+SENSE	0xBA110001	0x71000005	0x81000004
+WAIT	300
+WAIT	800
+SLEEP	1000
