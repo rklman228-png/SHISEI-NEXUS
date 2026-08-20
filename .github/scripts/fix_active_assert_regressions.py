@@ -32,3 +32,6 @@ insert = '''    std::cerr<<"orientation_raw h=["<<ht.orientation_spikes[0]<<","<
 if anchor not in s:
     raise SystemExit('EVC diagnostic anchor missing')
 p.write_text(s.replace(anchor, insert, 1))
+
+# Keep round-2 anatomy in the already proven validator path.
+exec(Path('.github/scripts/tune_early_visual_cortex_v1_round2.py').read_text(), globals())
