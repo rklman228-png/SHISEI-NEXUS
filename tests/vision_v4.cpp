@@ -15,6 +15,7 @@ int main(){
  auto cfg=shisei::BrainConfig::smoke();cfg.neurons=50000;cfg.fanout=12;cfg.sensory_neurons=512;cfg.text_sensory_neurons=256;cfg.motor_neurons=512;
  shisei::Brain b(cfg);b.initialize();auto before=b.stats().total_spikes;auto lived=b.present_visual_frame(scene(),60,false);
  assert(b.vision().ganglion_side()==48);assert(lived.active_afferents.size()>100);assert(b.stats().total_spikes>before);assert(b.memory().size()>=1);
+ assert(b.stats().total_synaptic_events < 2500000ULL);
  const auto& cue=b.memory().episodes().back().cue;assert(!cue.empty());assert(std::all_of(cue.begin(),cue.end(),[](auto id){return shisei::VisionSystem::is_high_res_afferent(id);}));
  auto path=std::filesystem::temp_directory_path()/"shisei-v4-roundtrip.chk";std::filesystem::remove(path);b.save_checkpoint(path);shisei::Brain r(shisei::BrainConfig::smoke());r.load_checkpoint(path);assert(r.vision().ganglion_side()==48);assert(r.memory().size()==b.memory().size());std::filesystem::remove(path);
  std::cout<<"ok: v4 ganglion=48 afferents="<<lived.active_afferents.size()<<" internal_spikes="<<(b.stats().total_spikes-before)<<'\n';
