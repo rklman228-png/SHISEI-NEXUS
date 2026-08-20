@@ -19,8 +19,12 @@ jobs:
           fetch-depth: 1
       - name: Materialize tuned cortex
         run: |
-          python3 .github/scripts/tune_early_visual_cortex_v1_round2.py
-          python3 .github/scripts/fix_active_assert_regressions.py
+          if ! grep -q 'kV1SparseRecurrentFanout' src/brain_core.cpp; then
+            python3 .github/scripts/tune_early_visual_cortex_v1_round2.py
+          fi
+          if grep -q 'full.receptor_side()==96' tests/vision_state.cpp; then
+            python3 .github/scripts/fix_active_assert_regressions.py
+          fi
       - name: Validate and persist candidate
         shell: bash
         run: |
