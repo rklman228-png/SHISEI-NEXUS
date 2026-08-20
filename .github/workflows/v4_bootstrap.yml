@@ -1,0 +1,99 @@
+name: Bootstrap Human Eye v4
+
+on:
+  push:
+    branches: [human-eye-v4-48x48]
+    paths: [.github/workflows/v4_bootstrap.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  implement:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: human-eye-v4-48x48
+          fetch-depth: 0
+      - name: Apply Human Eye v4 source migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace(path, old, new, count=1):
+              p=Path(path); s=p.read_text()
+              if s.count(old) < count:
+                  raise SystemExit(f'missing patch anchor in {path}: {old[:80]!r}')
+              p.write_text(s.replace(old,new,count))
+
+          # 48x48 x 8 pathways x 2 eyes live in an external optic-nerve namespace.
+          # They are cues and sensory axons, not 36k repurposed cortical neurons.
+          replace('include/shisei/vision.hpp',
+              'class VisionSystem {\npublic:\n',
+              '''class VisionSystem {\npublic:\n    static constexpr std::uint32_t kHighResAfferentBase = 0x60000000U;\n    static constexpr std::uint16_t kHighResGanglionSide = 48U;\n    static constexpr std::uint32_t kRetinalPathways = 8U;\n    static constexpr std::uint32_t kEyes = 2U;\n    static constexpr std::uint32_t kHighResAfferentCount =\n        static_cast<std::uint32_t>(kHighResGanglionSide) * kHighResGanglionSide *\n        kRetinalPathways * kEyes;\n\n    [[nodiscard]] static constexpr bool is_high_res_afferent(std::uint32_t id) noexcept {\n        return id >= kHighResAfferentBase &&\n               id < kHighResAfferentBase + kHighResAfferentCount;\n    }\n''')
+          replace('src/vision.cpp',
+              'for (std::uint16_t side = 24; side >= 2; --side) {',
+              'for (std::uint16_t side = VisionSystem::kHighResGanglionSide; side >= 2; --side) {')
+
+          replace('include/shisei/brain.hpp',
+              '    void set_gaze(float x, float y) noexcept { vision_.set_gaze(x, y); }',
+              '''    void set_gaze(float x, float y) noexcept {\n        vision_.set_gaze(x, y);\n        legacy_vision_.set_gaze(x, y);\n    }''')
+          replace('include/shisei/brain.hpp',
+              '    void mark_edge_dirty(std::uint64_t edge_index);\n',
+              '''    void mark_edge_dirty(std::uint64_t edge_index);\n    void configure_vision_anatomy();\n    [[nodiscard]] bool high_res_vision_enabled() const noexcept;\n    void project_visual_afferent(const RetinalSpike& spike);\n''')
+          replace('include/shisei/brain.hpp',
+              '    VisionSystem vision_;\n',
+              '''    VisionSystem vision_;\n    // Old 11x11 optic cues remain available only as a read-only retrieval\n    // bridge for experiences Shisei actually lived before Human Eye v4.\n    VisionSystem legacy_vision_;\n''')
+
+          replace('src/brain_core.cpp',
+              '      maintenance_rng_(cfg.seed ^ 0x534C454550ULL) {}\n\nvoid Brain::initialize() {',
+              '''      maintenance_rng_(cfg.seed ^ 0x534C454550ULL) {}\n\nbool Brain::high_res_vision_enabled() const noexcept {\n    if (cfg_.neurons == 0 || cfg_.dendrites_per_neuron == 0) return false;\n    const auto legacy_end = std::min(cfg_.sensory_neurons, cfg_.neurons);\n    const auto motor_count = std::min(cfg_.motor_neurons, cfg_.neurons);\n    const auto motor_first = cfg_.neurons - motor_count;\n    // Two eye-specific relay cells per retinal position/pathway. They are\n    // existing cortex receiving a new projection, not neurons erased/retyped.\n    return motor_first > legacy_end + VisionSystem::kHighResAfferentCount;\n}\n\nvoid Brain::configure_vision_anatomy() {\n    const auto sensory_end = std::min(cfg_.sensory_neurons, cfg_.neurons);\n    const auto text_end = std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons});\n    const auto legacy_capacity = sensory_end > text_end ? sensory_end - text_end : 0U;\n    legacy_vision_.configure(text_end, legacy_capacity);\n    if (high_res_vision_enabled()) {\n        vision_.configure(VisionSystem::kHighResAfferentBase,\n                          VisionSystem::kHighResAfferentCount);\n    } else {\n        vision_.configure(text_end, legacy_capacity);\n    }\n    legacy_vision_.set_gaze(vision_.gaze_x(), vision_.gaze_y());\n}\n\nvoid Brain::project_visual_afferent(const RetinalSpike& spike) {\n    if (!VisionSystem::is_high_res_afferent(spike.sensory_neuron)) {\n        stimulate(spike.sensory_neuron, 16.0F + 5.0F * spike.response);\n        return;\n    }\n\n    constexpr std::uint32_t side = VisionSystem::kHighResGanglionSide;\n    constexpr std::uint32_t plane = side * side;\n    constexpr std::uint32_t eye_stride = plane * VisionSystem::kRetinalPathways;\n    const auto relative = spike.sensory_neuron - VisionSystem::kHighResAfferentBase;\n    const auto eye = std::min<std::uint32_t>(1U, relative / eye_stride);\n    const auto column = relative % eye_stride;\n    const auto cortex_begin = std::min(cfg_.sensory_neurons, cfg_.neurons);\n    const auto target = cortex_begin + column * 2U + eye;\n    if (target >= cfg_.neurons || target >= oculomotor_begin()) return;\n\n    // A thalamo-cortical-like sparse ingress: each optic axon drives two local\n    // dendritic branches of its retinotopic eye-specific relay cell. No semantic\n    // edge/object/face label is injected. Repetition and the recurrent cortex\n    // must still learn useful combinations.\n    const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;\n    const auto b0 = static_cast<std::uint16_t>((column + eye * 7U) % cfg_.dendrites_per_neuron);\n    const auto b1 = static_cast<std::uint16_t>((b0 + 11U) % cfg_.dendrites_per_neuron);\n    const float drive = 0.60F + 0.72F * std::clamp(spike.response, 0.0F, 1.0F);\n    dendrite_v_[base + b0] += drive;\n    dendrite_v_[base + b1] += drive * 0.88F;\n    activate(target);\n}\n\nvoid Brain::initialize() {''')
+          replace('src/brain_core.cpp',
+              '    network_.initialize(cfg_);\n',
+              '    configure_vision_anatomy();\n    network_.initialize(cfg_);\n',1)
+
+          # Replace only visual presentation. New memories use fine external cues;
+          # old 11x11 cues are consulted only if fine-cue recall has no hit.
+          p=Path('src/brain_experience.cpp'); s=p.read_text()
+          a=s.index('VisionResult Brain::present_visual_frame(')
+          b=s.index('\nvoid Brain::sleep_maintenance()', a)
+          fn='''VisionResult Brain::present_visual_frame(const RgbFrame& frame,\n                                         std::uint32_t frame_ms,\n                                         bool collect_debug) {\n    if (!vision_.enabled()) configure_vision_anatomy();\n\n    frame_ms = std::max<std::uint32_t>(1U, frame_ms);\n    const bool high_res = high_res_vision_enabled() &&\n                          VisionSystem::is_high_res_afferent(vision_.sensory_begin());\n\n    VisionResult legacy;\n    if (high_res) {\n        legacy_vision_.set_gaze(vision_.gaze_x(), vision_.gaze_y());\n        legacy = legacy_vision_.process(frame, frame_ms, false);\n    }\n    auto result = vision_.process(frame, frame_ms, collect_debug);\n    begin_experience();\n\n    std::size_t cursor = 0;\n    for (std::uint32_t t = 0; t < frame_ms; ++t) {\n        while (cursor < result.spikes.size() && result.spikes[cursor].offset_ms == t) {\n            project_visual_afferent(result.spikes[cursor++]);\n        }\n        tick();\n    }\n\n    auto recalled = memory_.recall(clock_.now_ms(), result.active_afferents);\n    if (!recalled.episode && high_res && !legacy.active_afferents.empty()) {\n        recalled = memory_.recall(clock_.now_ms(), legacy.active_afferents);\n    }\n    if (recalled.episode) {\n        replay_episode(*recalled.episode, 3.0F, recalled.matched_offset_ms);\n        think(8);\n    }\n\n    // Human Eye v4 autobiographical cues are the fine optic-nerve population.\n    // The legacy retinal result is never recorded into new memories.\n    remember_experience(result.active_afferents);\n    recording_experience_ = false;\n    return result;\n}\n'''
+          p.write_text(s[:a]+fn+s[b:])
+
+          replace('src/brain_motor.cpp', '        vision_.set_gaze(x, y);', '        set_gaze(x, y);')
+
+          # External optic IDs are valid retrieval cues, but never internal engram
+          # or replay neurons. This keeps checkpoint topology at 100k neurons.
+          replace('src/checkpoint.cpp',
+              '''        for (const auto q : e.cue) if (q >= c.neurons) throw std::runtime_error("bad memory cue");\n        for (const auto& q : e.cue_trace) if (q.neuron >= c.neurons) throw std::runtime_error("bad memory cue trace");''',
+              '''        for (const auto q : e.cue)\n            if (q >= c.neurons && !VisionSystem::is_high_res_afferent(q))\n                throw std::runtime_error("bad memory cue");\n        for (const auto& q : e.cue_trace)\n            if (q.neuron >= c.neurons && !VisionSystem::is_high_res_afferent(q.neuron))\n                throw std::runtime_error("bad memory cue trace");''')
+          replace('src/checkpoint.cpp',
+              '''    const auto sensory_end = std::min(cfg_.sensory_neurons, cfg_.neurons);\n    const auto text_end = std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons});\n    vision_.configure(text_end, sensory_end > text_end ? sensory_end - text_end : 0U);\n    if (is_v11 && !retinal_adaptation.empty()) {\n        vision_.restore_state(gaze_x, gaze_y,\n                              std::move(retinal_adaptation),\n                              std::move(retinal_previous));\n    } else {\n        vision_.set_gaze(gaze_x, gaze_y);\n    }''',
+              '''    configure_vision_anatomy();\n    if (is_v11 && !retinal_adaptation.empty()) {\n        auto legacy_adaptation = retinal_adaptation;\n        auto legacy_previous = retinal_previous;\n        vision_.restore_state(gaze_x, gaze_y,\n                              std::move(retinal_adaptation),\n                              std::move(retinal_previous));\n        if (high_res_vision_enabled()) {\n            legacy_vision_.restore_state(gaze_x, gaze_y,\n                                         std::move(legacy_adaptation),\n                                         std::move(legacy_previous));\n        }\n    } else {\n        set_gaze(gaze_x, gaze_y);\n    }''')
+
+          # New focused regression keeps the test brain small while proving the
+          # full 48x48 external nerve, cortical ingress and checkpoint round-trip.
+          Path('tests/vision_v4.cpp').write_text(r'''#include "shisei/brain.hpp"\n#include "shisei/config.hpp"\n#include "shisei/vision.hpp"\n\n#include <algorithm>\n#include <cassert>\n#include <filesystem>\n#include <iostream>\n\nnamespace {\nshisei::RgbFrame scene() {\n    shisei::RgbFrame f; f.width=192; f.height=192;\n    f.pixels.assign(static_cast<std::size_t>(f.width)*f.height, {218,218,218});\n    for (std::uint32_t y=45; y<147; ++y) for (std::uint32_t x=45; x<147; ++x) {\n        const int dx=static_cast<int>(x)-96, dy=static_cast<int>(y)-96;\n        if (dx*dx+dy*dy < 42*42) f.pixels[static_cast<std::size_t>(y)*f.width+x]={220,30,25};\n    }\n    return f;\n}\n}\n\nint main() {\n    shisei::VisionSystem eye(shisei::VisionSystem::kHighResAfferentBase,\n                             shisei::VisionSystem::kHighResAfferentCount);\n    assert(eye.ganglion_side()==48);\n    assert(eye.receptor_side()==192);\n    assert(eye.sensory_count()==36'864);\n    auto vr=eye.process(scene(),40,false);\n    assert(!vr.active_afferents.empty());\n    assert(std::all_of(vr.active_afferents.begin(),vr.active_afferents.end(),\n        [](auto id){return shisei::VisionSystem::is_high_res_afferent(id);}));\n\n    auto cfg=shisei::BrainConfig::smoke();\n    cfg.neurons=50'000; cfg.fanout=12; cfg.sensory_neurons=512;\n    cfg.text_sensory_neurons=256; cfg.motor_neurons=512;\n    shisei::Brain brain(cfg); brain.initialize();\n    const auto before_spikes=brain.stats().total_spikes;\n    auto lived=brain.present_visual_frame(scene(),60,false);\n    assert(brain.vision().ganglion_side()==48);\n    assert(lived.active_afferents.size()>100);\n    assert(brain.stats().total_spikes>before_spikes);\n    assert(brain.memory().size()>=1);\n    const auto& cue=brain.memory().episodes().back().cue;\n    assert(!cue.empty());\n    assert(std::all_of(cue.begin(),cue.end(),[](auto id){\n        return shisei::VisionSystem::is_high_res_afferent(id);\n    }));\n\n    const auto path=std::filesystem::temp_directory_path()/"shisei-v4-roundtrip.chk";\n    std::filesystem::remove(path);\n    brain.save_checkpoint(path);\n    shisei::Brain restored(shisei::BrainConfig::smoke());\n    restored.load_checkpoint(path);\n    assert(restored.vision().ganglion_side()==48);\n    assert(restored.memory().size()==brain.memory().size());\n    std::filesystem::remove(path);\n    std::cout << "ok: v4 ganglion=48 afferents=" << lived.active_afferents.size()\n              << " internal_spikes=" << (brain.stats().total_spikes-before_spikes) << '\\n';\n}\n''')
+          replace('CMakeLists.txt',
+              'foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state)',
+              'foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4)')
+
+          # One executable for disposable canonical-life verification.
+          Path('src/vision_v4_probe.cpp').write_text(r'''#include "shisei/brain.hpp"\n#include "shisei/config.hpp"\n#include <filesystem>\n#include <iostream>\nint main(int argc,char** argv){\n  if(argc!=2) return 2;\n  shisei::Brain b(shisei::BrainConfig::smoke()); b.load_checkpoint(argv[1]);\n  std::cout<<"subjective_ms="<<b.clock().now_ms()<<" neurons="<<b.config().neurons\n           <<" synapses="<<b.config().synapse_count()<<" ganglion_side="<<b.vision().ganglion_side()\n           <<" receptor_side="<<b.vision().receptor_side()<<" optic_afferents="<<b.vision().sensory_count()\n           <<" memories="<<b.memory().size()<<'\\n';\n  return 0;\n}\n''')
+          replace('CMakeLists.txt',
+              'add_executable(shisei_percept_probe src/percept_probe.cpp)\ntarget_link_libraries(shisei_percept_probe PRIVATE shisei_core)\n',
+              '''add_executable(shisei_percept_probe src/percept_probe.cpp)\ntarget_link_libraries(shisei_percept_probe PRIVATE shisei_core)\nadd_executable(shisei_vision_v4_probe src/vision_v4_probe.cpp)\ntarget_link_libraries(shisei_vision_v4_probe PRIVATE shisei_core)\n''')
+
+          Path('.github/workflows/human-eye-v4-life-rehearsal.yml').write_text(r'''name: Shisei Human Eye v4 Life Rehearsal\n\non:\n  pull_request:\n    branches: [main]\n\npermissions:\n  contents: read\n\njobs:\n  canonical-v11-v4-readonly:\n    if: github.head_ref == 'human-eye-v4-48x48'\n    runs-on: ubuntu-24.04\n    timeout-minutes: 20\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - name: Freeze canonical life bytes\n        shell: bash\n        run: |\n          set -euo pipefail\n          git fetch origin refs/heads/life:refs/remotes/origin/life\n          git show origin/life:state/shisei.chk > /tmp/shisei.chk\n          sha256sum /tmp/shisei.chk > /tmp/before.sha\n      - name: Build v4 and regress\n        run: |\n          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON\n          cmake --build build --parallel 2 --target shisei_vision_v4 shisei_vision_v4_probe shisei_nursery\n          ./build/shisei_vision_v4\n      - name: Load the real life read-only under v4\n        run: |\n          ./build/shisei_vision_v4_probe /tmp/shisei.chk | tee /tmp/probe.log\n          grep 'ganglion_side=48' /tmp/probe.log\n          grep 'optic_afferents=36864' /tmp/probe.log\n      - name: Disposable continuation and reload\n        shell: bash\n        run: |\n          set -euo pipefail\n          before=$(sed -n 's/^subjective_ms=\\([0-9]*\\).*/\\1/p' /tmp/probe.log)\n          printf 'WAIT\\t1\\n' > /tmp/session.tsv\n          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/session.tsv | tee /tmp/continue.log\n          ./build/shisei_vision_v4_probe /tmp/shisei.chk | tee /tmp/reload.log\n          after=$(sed -n 's/^subjective_ms=\\([0-9]*\\).*/\\1/p' /tmp/reload.log)\n          test "$after" -eq "$((before+1))"\n          test "$(stat -c%s /tmp/shisei.chk)" -lt 94371840\n      - name: Canonical branch was untouched\n        shell: bash\n        run: |\n          git show origin/life:state/shisei.chk > /tmp/canonical-after.chk\n          sha256sum /tmp/canonical-after.chk > /tmp/after.sha\n          diff -u /tmp/before.sha /tmp/after.sha\n''')
+
+          Path('.github/workflows/v4_bootstrap.yml').unlink()
+          PY
+
+          git config user.name "Shisei Vision Builder"
+          git config user.email "shisei-vision@users.noreply.github.com"
+          git add -A
+          git commit -m "Human Eye v4: 48x48 external optic nerve"
+          git push origin HEAD:refs/heads/human-eye-v4-48x48
