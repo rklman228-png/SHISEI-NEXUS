@@ -6,6 +6,7 @@ on:
     paths:
       - .github/scripts/apply_visual_detail_v2.py
       - .github/scripts/diagnose_visual_detail_v2.py
+      - .github/scripts/tune_visual_detail_v2_round3.py
       - .github/workflows/visual_detail_v2_validate.yml
   pull_request:
     branches: [main]
@@ -31,6 +32,9 @@ jobs:
           if ! grep -q 'face_diag base=' tests/visual_detail_v2.cpp; then
             python3 .github/scripts/diagnose_visual_detail_v2.py
           fi
+          if ! grep -q 'kStableFeatureChannels' src/brain_core.cpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round3.py
+          fi
       - name: Build, test, benchmark and persist report
         shell: bash
         run: |
@@ -53,8 +57,6 @@ jobs:
             echo '```'
           } >> "$report"
 
-          # Always run the focused benchmark after a successful build so a
-          # failing assertion still leaves its diagnostic numbers in the report.
           if [ -x ./build-vd2/shisei_visual_detail_v2 ]; then
             ./build-vd2/shisei_visual_detail_v2 > /tmp/vd2.log 2>&1
             probe=$?
