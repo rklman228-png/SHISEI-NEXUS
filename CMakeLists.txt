@@ -35,6 +35,8 @@ add_executable(shisei_vision_probe src/vision_probe.cpp)
 target_link_libraries(shisei_vision_probe PRIVATE shisei_core)
 add_executable(shisei_visual_prediction_probe src/visual_prediction_probe.cpp)
 target_link_libraries(shisei_visual_prediction_probe PRIVATE shisei_core)
+add_executable(shisei_exact_visual_phase_probe src/exact_visual_phase_probe.cpp)
+target_link_libraries(shisei_exact_visual_phase_probe PRIVATE shisei_core)
 
 if(SHISEI_ENABLE_HIP)
     message(STATUS "HIP backend sources are present in gpu/. Build them with AMD HIP SDK/hipcc and link against shisei_core.")
