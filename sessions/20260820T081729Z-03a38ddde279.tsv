@@ -1,0 +1,14 @@
+# A single stable world entity is encountered in several changing contexts. The brain receives only overlapping sensory factors, caregiver speech and subjective time. The engine is not told which factor is object identity, which factors are context, or that the spoken sounds are names. No requested response, correctness signal or reward is supplied.
+SENSE	0xBA110001	0x71000001	0x81000001
+WAIT	220
+SAY	ball
+WAIT	650
+SENSE	0xBA110001	0x71000002	0x81000002
+WAIT	260
+SAY	мяч
+WAIT	720
+SENSE	0xBA110001	0x71000003	0x81000001
+WAIT	240
+SAY	ball
+WAIT	850
+SLEEP	1400
