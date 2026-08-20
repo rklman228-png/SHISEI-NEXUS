@@ -19,7 +19,7 @@ jobs:
           fetch-depth: 1
       - name: Materialize tuned cortex
         run: |
-          python3 .github/scripts/tune_early_visual_cortex_v1.py
+          python3 .github/scripts/tune_early_visual_cortex_v1_round2.py
           python3 .github/scripts/fix_active_assert_regressions.py
       - name: Validate and persist candidate
         shell: bash
