@@ -1,4 +1,5 @@
 # Second canonical visual-only scene. The same light pattern returns in reverse motion, disappears briefly, then reappears. No speech or synthetic labels.
+# scheduler retrigger metadata only; excluded from semantic experience hash
 SEE	visual_inputs/first_05.ppm	80
 WAIT	120
 SEE	visual_inputs/first_04.ppm	80
