@@ -25,13 +25,13 @@ int main(){
  }
 
  // A legacy full-size V11 retinal mosaic was 48x48 per eye. Human Eye v2
- // expands it to 96x96 while preserving/interpolating physiological history.
+ // is now migrated to the 192x192 receptor mosaic while preserving/interpolating physiological history.
  {
-  shisei::VisionSystem full(2048,2048);assert(full.receptor_side()==96);
+  shisei::VisionSystem full(2048,2048);assert(full.receptor_side()==192);
   std::vector<float> old_adapt(2U*48U*48U,0.2F),old_prev(2U*48U*48U,0.1F);
   old_adapt[24U*48U+24U]=0.8F;
   full.restore_state(.31F,.63F,std::move(old_adapt),std::move(old_prev));
-  assert(full.adaptation().size()==2U*96U*96U);assert(full.previous_luminance().size()==2U*96U*96U);
+  assert(full.adaptation().size()==2U*192U*192U);assert(full.previous_luminance().size()==2U*192U*192U);
   assert(near(full.gaze_x(),.31F)&&near(full.gaze_y(),.63F));
   float peak=0.0F;for(float v:full.adaptation())peak=std::max(peak,v);assert(peak>0.5F);
  }

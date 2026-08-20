@@ -18,8 +18,17 @@ constexpr std::uint32_t kV1Plane =
     static_cast<std::uint32_t>(VisionSystem::kHighResGanglionSide) *
     VisionSystem::kHighResGanglionSide;
 constexpr std::uint32_t kV1Cells = kV1Plane * VisionSystem::kRetinalPathways;
-constexpr std::uint64_t kV1SparseFanout = 64ULL;
+constexpr std::uint32_t kSimpleOrientations = 4U;
+constexpr std::uint32_t kSimpleCells = kV1Plane * kSimpleOrientations;
+constexpr std::uint32_t kComplexSide = VisionSystem::kHighResGanglionSide / 2U;
+constexpr std::uint32_t kComplexPlane = kComplexSide * kComplexSide;
+constexpr std::uint32_t kComplexCells = kComplexPlane * kSimpleOrientations;
+constexpr std::uint32_t kDisparityBins = 9U;
+constexpr std::uint32_t kDisparityCells = kComplexPlane * kDisparityBins;
+constexpr std::uint64_t kV1SparseRecurrentFanout = 8ULL;
+constexpr std::uint64_t kEarlyVisualSparseFanout = 64ULL;
 constexpr std::uint32_t kEyeMotorReserve = 64U;
+constexpr std::uint32_t kNoVisualSpike = std::numeric_limits<std::uint32_t>::max();
 
 std::uint32_t v1_begin(const BrainConfig& cfg) noexcept {
     return std::min(cfg.sensory_neurons, cfg.neurons);
@@ -40,6 +49,47 @@ std::uint32_t v1_end(const BrainConfig& cfg) noexcept {
 
 bool is_v1_neuron(const BrainConfig& cfg, std::uint32_t neuron) noexcept {
     return neuron >= v1_begin(cfg) && neuron < v1_end(cfg);
+}
+
+std::uint32_t simple_begin(const BrainConfig& cfg) noexcept { return v1_end(cfg); }
+std::uint32_t simple_end(const BrainConfig& cfg) noexcept {
+    const auto begin = simple_begin(cfg);
+    const auto limit = v1_limit(cfg);
+    if (limit <= begin) return begin;
+    return begin + std::min<std::uint32_t>(kSimpleCells, limit - begin);
+}
+std::uint32_t complex_begin(const BrainConfig& cfg) noexcept { return simple_end(cfg); }
+std::uint32_t complex_end(const BrainConfig& cfg) noexcept {
+    const auto begin = complex_begin(cfg);
+    const auto limit = v1_limit(cfg);
+    if (limit <= begin) return begin;
+    return begin + std::min<std::uint32_t>(kComplexCells, limit - begin);
+}
+std::uint32_t disparity_begin(const BrainConfig& cfg) noexcept { return complex_end(cfg); }
+std::uint32_t disparity_end(const BrainConfig& cfg) noexcept {
+    const auto begin = disparity_begin(cfg);
+    const auto limit = v1_limit(cfg);
+    if (limit <= begin) return begin;
+    return begin + std::min<std::uint32_t>(kDisparityCells, limit - begin);
+}
+bool early_visual_complete(const BrainConfig& cfg) noexcept {
+    return v1_end(cfg) - v1_begin(cfg) == kV1Cells &&
+           simple_end(cfg) - simple_begin(cfg) == kSimpleCells &&
+           complex_end(cfg) - complex_begin(cfg) == kComplexCells &&
+           disparity_end(cfg) - disparity_begin(cfg) == kDisparityCells;
+}
+bool is_simple_neuron(const BrainConfig& cfg, std::uint32_t neuron) noexcept {
+    return neuron >= simple_begin(cfg) && neuron < simple_end(cfg);
+}
+bool is_complex_neuron(const BrainConfig& cfg, std::uint32_t neuron) noexcept {
+    return neuron >= complex_begin(cfg) && neuron < complex_end(cfg);
+}
+bool is_disparity_neuron(const BrainConfig& cfg, std::uint32_t neuron) noexcept {
+    return neuron >= disparity_begin(cfg) && neuron < disparity_end(cfg);
+}
+bool is_early_visual_neuron(const BrainConfig& cfg, std::uint32_t neuron) noexcept {
+    return is_v1_neuron(cfg, neuron) || is_simple_neuron(cfg, neuron) ||
+           is_complex_neuron(cfg, neuron) || is_disparity_neuron(cfg, neuron);
 }
 
 } // namespace
@@ -68,6 +118,117 @@ void Brain::configure_vision_anatomy() {
         vision_.configure(text_end, legacy_capacity);
     }
     legacy_vision_.set_gaze(vision_.gaze_x(), vision_.gaze_y());
+    if (high_res_vision_enabled()) {
+        visual_last_afferent_ms_.assign(VisionSystem::kHighResAfferentCount, kNoVisualSpike);
+        visual_last_afferent_response_.assign(VisionSystem::kHighResAfferentCount, 0.0F);
+    } else {
+        visual_last_afferent_ms_.clear();
+        visual_last_afferent_response_.clear();
+    }
+    reset_early_vision_telemetry();
+}
+
+void Brain::reset_early_vision_telemetry() {
+    early_vision_telemetry_ = {};
+    early_vision_telemetry_.frame_started_ms = clock_.now_ms();
+}
+
+void Brain::record_early_visual_spike(std::uint32_t neuron) {
+    if (is_v1_neuron(cfg_, neuron)) {
+        early_vision_telemetry_.v1_cells.push_back(neuron);
+        return;
+    }
+    if (is_simple_neuron(cfg_, neuron)) {
+        early_vision_telemetry_.simple_cells.push_back(neuron);
+        const auto rel = neuron - simple_begin(cfg_);
+        const auto ori = std::min<std::uint32_t>(kSimpleOrientations - 1U, rel / kV1Plane);
+        ++early_vision_telemetry_.orientation_spikes[ori];
+        return;
+    }
+    if (is_complex_neuron(cfg_, neuron)) {
+        early_vision_telemetry_.complex_cells.push_back(neuron);
+        return;
+    }
+    if (is_disparity_neuron(cfg_, neuron)) {
+        early_vision_telemetry_.disparity_cells.push_back(neuron);
+        const auto rel = neuron - disparity_begin(cfg_);
+        const auto bin = std::min<std::uint32_t>(kDisparityBins - 1U, rel / kComplexPlane);
+        ++early_vision_telemetry_.disparity_spikes[bin];
+    }
+}
+
+void Brain::propagate_v1_to_simple(std::uint32_t neuron) {
+    if (!early_visual_complete(cfg_) || !is_v1_neuron(cfg_, neuron)) return;
+    const auto rel = neuron - v1_begin(cfg_);
+    const auto channel = rel / kV1Plane;
+    if (channel >= 6U) return;
+    const auto cell = rel % kV1Plane;
+    const int x = static_cast<int>(cell % VisionSystem::kHighResGanglionSide);
+    const int y = static_cast<int>(cell / VisionSystem::kHighResGanglionSide);
+    static constexpr std::array<int, 4> dx{1, 1, 0, 1};
+    static constexpr std::array<int, 4> dy{0, 1, 1, -1};
+    const auto now = static_cast<std::uint32_t>(clock_.now_ms());
+
+    // Simple-cell orientation preference is a local spatiotemporal coincidence:
+    // a V1 spike becomes strong evidence only when nearby V1 cells on the same
+    // axis fired within a few milliseconds. This is low-level anatomy, not a
+    // fixed object/shape classifier; no unit knows what a line or object is.
+    for (std::uint32_t ori = 0; ori < kSimpleOrientations; ++ori) {
+        std::uint32_t support = 1U;
+        for (int radius = 1; radius <= 2; ++radius) {
+            for (int sign : {-1, 1}) {
+                const int nx = x + sign * radius * dx[ori];
+                const int ny = y + sign * radius * dy[ori];
+                if (nx < 0 || ny < 0 ||
+                    nx >= static_cast<int>(VisionSystem::kHighResGanglionSide) ||
+                    ny >= static_cast<int>(VisionSystem::kHighResGanglionSide)) continue;
+                const auto neighbour = v1_begin(cfg_) + channel * kV1Plane +
+                    static_cast<std::uint32_t>(ny) * VisionSystem::kHighResGanglionSide +
+                    static_cast<std::uint32_t>(nx);
+                const auto last = last_spike_ms_[neighbour];
+                if (last == std::numeric_limits<std::uint32_t>::max() || last > now || now - last > 5U)
+                    continue;
+                support += radius == 1 ? 2U : 1U;
+            }
+        }
+        if (support < 3U) continue;
+
+        const auto target = simple_begin(cfg_) + ori * kV1Plane + cell;
+        const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;
+        const auto branch = static_cast<std::uint16_t>(
+            (channel * 5U + ori * 7U) % cfg_.dendrites_per_neuron);
+        dendrite_v_[base + branch] += 0.88F + 0.13F * static_cast<float>(std::min(5U, support));
+        activate(target);
+    }
+}
+
+void Brain::propagate_simple_to_complex(std::uint32_t neuron) {
+    if (!early_visual_complete(cfg_) || !is_simple_neuron(cfg_, neuron)) return;
+    const auto rel = neuron - simple_begin(cfg_);
+    const auto ori = rel / kV1Plane;
+    const auto cell = rel % kV1Plane;
+    const auto x = static_cast<std::uint32_t>(cell % VisionSystem::kHighResGanglionSide);
+    const auto y = static_cast<std::uint32_t>(cell / VisionSystem::kHighResGanglionSide);
+    const int cx = static_cast<int>(x / 2U);
+    const int cy = static_cast<int>(y / 2U);
+
+    // Neighbouring simple cells of the same orientation converge on overlapping
+    // complex-cell pools. The shared branch creates limited position tolerance
+    // while preserving orientation and local spatial structure.
+    for (int oy = -1; oy <= 1; ++oy) {
+        for (int ox = -1; ox <= 1; ++ox) {
+            const int tx = cx + ox;
+            const int ty = cy + oy;
+            if (tx < 0 || ty < 0 || tx >= static_cast<int>(kComplexSide) ||
+                ty >= static_cast<int>(kComplexSide)) continue;
+            const auto target = complex_begin(cfg_) + ori * kComplexPlane +
+                static_cast<std::uint32_t>(ty) * kComplexSide + static_cast<std::uint32_t>(tx);
+            const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;
+            const auto branch = static_cast<std::uint16_t>((ori * 7U) % cfg_.dendrites_per_neuron);
+            dendrite_v_[base + branch] += (ox == 0 && oy == 0) ? 0.62F : 0.30F;
+            activate(target);
+        }
+    }
 }
 
 void Brain::project_visual_afferent(const RetinalSpike& spike) {
@@ -84,6 +245,58 @@ void Brain::project_visual_afferent(const RetinalSpike& spike) {
     const auto channel = std::min<std::uint32_t>(
         VisionSystem::kRetinalPathways - 1U, within_eye / plane);
     const auto retinal_cell = within_eye % plane;
+
+    if (early_visual_complete(cfg_) &&
+        visual_last_afferent_ms_.size() == VisionSystem::kHighResAfferentCount &&
+        visual_last_afferent_response_.size() == VisionSystem::kHighResAfferentCount) {
+        const auto now = static_cast<std::uint32_t>(clock_.now_ms());
+        const auto local_index = eye * eye_stride + within_eye;
+        const auto x = static_cast<int>(spike.x);
+        const auto y = static_cast<int>(spike.y);
+        const auto other_eye = 1U - eye;
+
+        // One ganglion event votes for one best binocular correspondence, not
+        // every nearby candidate. This local winner-take-best rule suppresses
+        // the false broad disparity cloud that identical images produced.
+        int best_d = 99;
+        float best_score = std::numeric_limits<float>::max();
+        if (channel <= 1U) { // luminance ON/OFF carry the most reliable geometry
+            for (int d = -4; d <= 4; ++d) {
+                const int ox = x + d;
+                if (ox < 0 || ox >= static_cast<int>(VisionSystem::kHighResGanglionSide)) continue;
+                const auto other_cell = static_cast<std::uint32_t>(y) *
+                    VisionSystem::kHighResGanglionSide + static_cast<std::uint32_t>(ox);
+                const auto other_index = other_eye * eye_stride + channel * plane + other_cell;
+                const auto last = visual_last_afferent_ms_[other_index];
+                if (last == kNoVisualSpike || last > now || now - last > 7U) continue;
+                const float response_error = std::abs(
+                    spike.response - visual_last_afferent_response_[other_index]);
+                const float timing_error = 0.065F * static_cast<float>(now - last);
+                const float foveal_prior = 0.012F * static_cast<float>(std::abs(d));
+                const float score = response_error + timing_error + foveal_prior;
+                if (score < best_score) { best_score = score; best_d = d; }
+            }
+        }
+
+        if (best_d != 99 && best_score < 0.58F) {
+            const int signed_d = eye == 0U ? best_d : -best_d;
+            const auto bin = static_cast<std::uint32_t>(std::clamp(signed_d + 4, 0, 8));
+            const auto coarse_x = static_cast<std::uint32_t>(x) / 2U;
+            const auto coarse_y = static_cast<std::uint32_t>(y) / 2U;
+            const auto target = disparity_begin(cfg_) + bin * kComplexPlane +
+                coarse_y * kComplexSide + coarse_x;
+            if (target < disparity_end(cfg_)) {
+                const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;
+                const auto branch = static_cast<std::uint16_t>(
+                    (channel * 3U + eye * 13U) % cfg_.dendrites_per_neuron);
+                dendrite_v_[base + branch] += 0.72F;
+                activate(target);
+            }
+        }
+
+        visual_last_afferent_ms_[local_index] = now;
+        visual_last_afferent_response_[local_index] = spike.response;
+    }
 
     // Binocular convergence happens here rather than in the retina. The same
     // retinotopic/channel cell receives both eyes, while separate dendritic
@@ -146,6 +359,7 @@ void Brain::initialize() {
     motor_output_.clear();
     next_motor_decode_ms_ = 0;
     motor_suppress_until_ms_ = 0;
+    next_motor_exploration_ms_ = 0;
     last_motor_emit_ms_ = 0;
     last_motor_byte_ = 0;
     have_last_motor_byte_ = false;
@@ -251,6 +465,9 @@ void Brain::record_coactivity(std::uint32_t neuron) {
 
 void Brain::emit_spike(std::uint32_t neuron) {
     ++stats_.total_spikes;
+    record_early_visual_spike(neuron);
+    if (is_v1_neuron(cfg_, neuron)) propagate_v1_to_simple(neuron);
+    else if (is_simple_neuron(cfg_, neuron)) propagate_simple_to_complex(neuron);
     potentiate_recent_inputs(neuron);
     record_coactivity(neuron);
     observe_motor_spike(neuron);
@@ -271,11 +488,13 @@ void Brain::emit_spike(std::uint32_t neuron) {
 
     const auto begin = network_.edge_begin(neuron);
     auto end = network_.edge_end(neuron);
-    // V1 is a sparse early sensory projection. Allowing the generic 1000-edge
-    // recurrent fanout here causes an artificial avalanche that biology avoids
-    // through strongly local, sparse feed-forward/recurrent microcircuits.
+    // Early visual cortex is locally wired and sparse. Its anatomical direct
+    // projections above carry retinotopy; only a small plastic recurrent tail
+    // enters the generic cortex.
     if (is_v1_neuron(cfg_, neuron)) {
-        end = std::min<std::uint64_t>(end, begin + kV1SparseFanout);
+        end = std::min<std::uint64_t>(end, begin + kV1SparseRecurrentFanout);
+    } else if (is_early_visual_neuron(cfg_, neuron)) {
+        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);
     }
     auto& edges = network_.edges_mut();
     const auto now = static_cast<std::uint32_t>(clock_.now_ms());
@@ -313,7 +532,12 @@ bool Brain::associate_temporal_pair(std::uint32_t source,
 
     auto& edges = network_.edges_mut();
     const auto begin = network_.edge_begin(source);
-    const auto end = network_.edge_end(source);
+    auto end = network_.edge_end(source);
+    if (is_v1_neuron(cfg_, source)) {
+        end = std::min<std::uint64_t>(end, begin + kV1SparseRecurrentFanout);
+    } else if (is_early_visual_neuron(cfg_, source)) {
+        end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);
+    }
     if (begin >= end || edges[static_cast<std::size_t>(begin)].inhibitory()) return false;
 
     for (std::uint64_t idx = begin; idx < end; ++idx) {
@@ -438,7 +662,11 @@ void Brain::update_active_neurons() {
         soma_v_[neuron] += leak + dendritic_drive + (branch_spike ? 2.0F : 0.0F) +
                            working_bias - adaptation_[neuron] * 0.035F;
 
-        const float dynamic_threshold = -50.0F + calcium_[neuron] * 0.8F;
+        const float anatomical_threshold =
+            is_disparity_neuron(cfg_, neuron) ? -60.0F :
+            (is_simple_neuron(cfg_, neuron) || is_complex_neuron(cfg_, neuron)) ? -59.2F :
+            -50.0F;
+        const float dynamic_threshold = anatomical_threshold + calcium_[neuron] * 0.8F;
         if (soma_v_[neuron] >= dynamic_threshold) {
             soma_v_[neuron] = -68.0F;
             emit_spike(neuron);

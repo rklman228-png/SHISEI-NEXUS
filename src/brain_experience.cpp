@@ -124,16 +124,24 @@ void Brain::present_sensory_pattern(std::span<const std::uint32_t> sensory_neuro
 VisionResult Brain::present_visual_frame(const RgbFrame& frame,
                                          std::uint32_t frame_ms,
                                          bool collect_debug) {
+    return present_visual_stereo_frame(frame, frame, frame_ms, collect_debug);
+}
+
+VisionResult Brain::present_visual_stereo_frame(const RgbFrame& left,
+                                                const RgbFrame& right,
+                                                std::uint32_t frame_ms,
+                                                bool collect_debug) {
     if (!vision_.enabled()) configure_vision_anatomy();
     frame_ms = std::max<std::uint32_t>(1U, frame_ms);
+    reset_early_vision_telemetry();
     const bool high_res = high_res_vision_enabled() &&
                           VisionSystem::is_high_res_afferent(vision_.sensory_begin());
     VisionResult legacy;
     if (high_res) {
         legacy_vision_.set_gaze(vision_.gaze_x(), vision_.gaze_y());
-        legacy = legacy_vision_.process(frame, frame_ms, false);
+        legacy = legacy_vision_.process_stereo(left, right, frame_ms, false);
     }
-    auto result = vision_.process(frame, frame_ms, collect_debug);
+    auto result = vision_.process_stereo(left, right, frame_ms, collect_debug);
     begin_experience();
     std::size_t cursor = 0;
     for (std::uint32_t t = 0; t < frame_ms; ++t) {
