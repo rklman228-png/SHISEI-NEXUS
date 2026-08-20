@@ -1,0 +1,7 @@
+World: visual frame 8x8 retinal_spikes=118 active_afferents=79 gaze=0.170,1.000
+World: visual frame 8x8 retinal_spikes=72 active_afferents=52 gaze=0.115,1.000
+World: visual frame 8x8 retinal_spikes=33 active_afferents=30 gaze=0.115,1.000
+World: visual frame 8x8 retinal_spikes=24 active_afferents=22 gaze=0.115,1.000
+Shisei: N
+World: visual frame 8x8 retinal_spikes=33 active_afferents=30 gaze=0.170,1.000
+subjective_ms=1268515 spikes=74032 syn_events=74032000 memories=82 associations=180713 dirty_synapses=205641 babbles=1010 replays=8475
