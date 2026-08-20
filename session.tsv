@@ -1,14 +1,20 @@
-# Contrasting causal experience for the familiar B identity. It shares the same pre-state and intervention pattern as A but reaches a different post-state, repeated in two changing contexts. No language, requested response, correctness signal or reward is supplied.
-SENSE	0xC0BE0001	0x57A70001	0x7100000C
+# First causal experiences recorded with v1.7 temporal retrieval cues. Familiar A undergoes the same pre-state -> intervention -> post-state transition in three changing contexts. No language, requested response, correction or reward is supplied.
+SENSE	0xBA110001	0x57A70001	0x71000010
 WAIT	180
-SENSE	0xC0BE0001	0xAC710001	0x7100000C
+SENSE	0xBA110001	0xAC710001	0x71000010
 WAIT	160
-SENSE	0xC0BE0001	0x57A70003	0x7100000D
+SENSE	0xBA110001	0x57A70002	0x71000011
 WAIT	650
-SENSE	0xC0BE0001	0x57A70001	0x7100000E
+SENSE	0xBA110001	0x57A70001	0x71000012
 WAIT	190
-SENSE	0xC0BE0001	0xAC710001	0x7100000E
+SENSE	0xBA110001	0xAC710001	0x71000012
 WAIT	170
-SENSE	0xC0BE0001	0x57A70003	0x7100000F
+SENSE	0xBA110001	0x57A70002	0x71000013
+WAIT	660
+SENSE	0xBA110001	0x57A70001	0x71000014
+WAIT	185
+SENSE	0xBA110001	0xAC710001	0x71000014
+WAIT	165
+SENSE	0xBA110001	0x57A70002	0x71000015
 WAIT	850
-SLEEP	1600
+SLEEP	1800
