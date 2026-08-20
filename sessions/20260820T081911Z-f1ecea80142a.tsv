@@ -1,0 +1,5 @@
+# The previously encountered world entity appears in a new combination of context factors. The caregiver is silent. No name, target response, correctness signal or reward is supplied.
+SENSE	0xBA110001	0x71000004	0x81000003
+WAIT	300
+WAIT	800
+SLEEP	1000
