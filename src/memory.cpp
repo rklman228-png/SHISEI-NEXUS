@@ -97,6 +97,7 @@ void MemorySystem::record(std::uint64_t now_ms,
     constexpr std::uint64_t kSceneGapMs = 300;
     constexpr std::uint64_t kSceneSpanMs = 900;
     const auto trace_limit = static_cast<std::size_t>(max_engram_) * 2U;
+    const auto cue_trace_limit = static_cast<std::size_t>(max_engram_) * 4U;
 
     if (!episodes_.empty()) {
         auto& recent = episodes_.back();
@@ -105,6 +106,9 @@ void MemorySystem::record(std::uint64_t now_ms,
         const auto span = ordered ? event_start_ms - recent.born_ms : kSceneSpanMs + 1U;
         if (gap <= kSceneGapMs && span <= kSceneSpanMs) {
             if (recent.cue.empty()) recent.cue = cue;
+            if (recent.cue_trace.empty() && !recent.cue.empty()) {
+                recent.cue_trace = build_trace(recent.cue, {}, 0U, cue_trace_limit);
+            }
 
             std::vector<std::uint32_t> merged;
             merged.reserve(recent.engram.size() + engram.size());
@@ -114,6 +118,11 @@ void MemorySystem::record(std::uint64_t now_ms,
 
             const auto base = static_cast<std::uint16_t>(std::min<std::uint64_t>(
                 std::numeric_limits<std::uint16_t>::max(), event_start_ms - recent.born_ms));
+
+            auto later_cue = build_trace(cue, {}, base, cue_trace_limit);
+            recent.cue_trace.insert(recent.cue_trace.end(), later_cue.begin(), later_cue.end());
+            recent.cue_trace = compress_trace(std::move(recent.cue_trace), cue_trace_limit);
+
             auto later = build_trace(engram_values, offsets_ms, base, trace_limit);
             recent.trace.insert(recent.trace.end(), later.begin(), later.end());
             recent.trace = compress_trace(std::move(recent.trace), trace_limit);
@@ -146,6 +155,7 @@ void MemorySystem::record(std::uint64_t now_ms,
     fresh.salience = std::clamp(salience, 0.0F, 1.0F);
     fresh.recalls = 0;
     fresh.cue = std::move(cue);
+    fresh.cue_trace = build_trace(fresh.cue, {}, 0U, cue_trace_limit);
     fresh.engram = std::move(engram);
     fresh.trace = build_trace(engram_values, offsets_ms, 0U, trace_limit);
 
@@ -169,7 +179,8 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
 
     // Partial pattern completion must distinguish a repeatedly useful cue from
     // incidental overlap. Each current cue neuron accumulates evidence from
-    // previous episodes that contained it. No semantic labels are visible here.
+    // previous episodes that contained it at any lived point in the scene.
+    // No semantic labels are visible here.
     struct CueEvidence {
         std::uint32_t support = 0;
         std::vector<const Episode*> samples;
@@ -182,8 +193,23 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
     const std::size_t evidence_scan = std::min<std::size_t>(episodes_.size(), 2048);
     for (std::size_t k = 0; k < evidence_scan; ++k) {
         const auto& e = episodes_[episodes_.size() - 1 - k];
+        std::vector<bool> seen(cue.size(), false);
+
+        if (e.cue_trace.empty()) {
+            for (std::size_t i = 0; i < cue.size(); ++i) {
+                seen[i] = std::binary_search(e.cue.begin(), e.cue.end(), cue[i]);
+            }
+        } else {
+            for (const auto& point : e.cue_trace) {
+                const auto it = std::lower_bound(cue.begin(), cue.end(), point.neuron);
+                if (it != cue.end() && *it == point.neuron) {
+                    seen[static_cast<std::size_t>(it - cue.begin())] = true;
+                }
+            }
+        }
+
         for (std::size_t i = 0; i < cue.size(); ++i) {
-            if (!std::binary_search(e.cue.begin(), e.cue.end(), cue[i])) continue;
+            if (!seen[i]) continue;
             auto& stat = evidence[i];
             ++stat.support;
             if (stat.samples.size() < kPrototypeSamples) stat.samples.push_back(&e);
@@ -192,8 +218,8 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
 
     // A cue feature's expected continuation is represented by a medoid of its
     // recent occurrences: the lived episode most mutually consistent with the
-    // others. This lets repeated coherent experience outweigh a newer outlier
-    // without erasing that outlier from autobiographical memory.
+    // others. Repeated coherent experience can outweigh a newer outlier without
+    // deleting that outlier from autobiographical memory.
     for (auto& stat : evidence) {
         if (stat.samples.empty()) continue;
         stat.prototype = stat.samples.front();
@@ -235,8 +261,13 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
 
     Episode* best = nullptr;
     float best_score = 0.0F;
-    for (auto& e : episodes_) {
-        const float raw_similarity = overlap(cue, e.cue);
+    std::uint16_t best_offset = 0;
+
+    auto score_phase = [&](Episode& e,
+                           std::span<const std::uint32_t> phase,
+                           std::uint16_t phase_offset) {
+        if (phase.empty()) return;
+        const float raw_similarity = overlap(cue, phase);
         float recall_evidence = 0.0F;
 
         // Exact or near-exact one-shot recollection remains possible. Learned
@@ -247,7 +278,7 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
         } else {
             float weighted_common = 0.0F;
             for (std::size_t i = 0; i < cue.size(); ++i) {
-                if (!std::binary_search(e.cue.begin(), e.cue.end(), cue[i])) continue;
+                if (!std::binary_search(phase.begin(), phase.end(), cue[i])) continue;
                 float continuation_match = 0.0F;
                 if (evidence[i].prototype) {
                     continuation_match = overlap(e.engram, evidence[i].prototype->engram);
@@ -257,7 +288,7 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
             recall_evidence = weighted_common / static_cast<float>(cue.size());
         }
 
-        if (recall_evidence <= 0.0F) continue;
+        if (recall_evidence <= 0.0F) return;
         const auto age_ms = now_ms >= e.born_ms ? now_ms - e.born_ms : 0ULL;
         const float recent = 1.0F + 0.90F * std::exp(-static_cast<float>(age_ms) / 5000.0F);
         const float retained = std::clamp(retention_score(e, now_ms), 0.0F, 1.50F);
@@ -266,13 +297,36 @@ Recall MemorySystem::recall(std::uint64_t now_ms, std::span<const std::uint32_t>
             (std::abs(score - best_score) < 1.0e-6F && best && e.born_ms > best->born_ms)) {
             best_score = score;
             best = &e;
+            best_offset = phase_offset;
+        }
+    };
+
+    for (auto& e : episodes_) {
+        if (e.cue_trace.empty()) {
+            score_phase(e, e.cue, 0U);
+            continue;
+        }
+
+        std::size_t begin = 0;
+        while (begin < e.cue_trace.size()) {
+            const auto offset = e.cue_trace[begin].offset_ms;
+            std::size_t end = begin + 1;
+            while (end < e.cue_trace.size() && e.cue_trace[end].offset_ms == offset) ++end;
+
+            std::vector<std::uint32_t> phase;
+            phase.reserve(end - begin);
+            for (std::size_t i = begin; i < end; ++i) phase.push_back(e.cue_trace[i].neuron);
+            phase = canonicalize(phase, max_engram_);
+            score_phase(e, phase, offset);
+            begin = end;
         }
     }
+
     if (!best || best_score < 0.18F) return {};
     best->last_recalled_ms = now_ms;
     best->strength = std::min(8.0F, best->strength + 0.06F);
     ++best->recalls;
-    return {best, best_score};
+    return {best, best_score, best_offset};
 }
 
 std::vector<const Episode*> MemorySystem::replay_batch(std::uint64_t now_ms,

@@ -32,11 +32,26 @@ int main() {
     assert(scene.trace[4].neuron == 21 && scene.trace[4].offset_ms == 125);
     assert(scene.trace[5].neuron == 22 && scene.trace[5].offset_ms == 170);
 
+    // Retrieval cues must preserve where they occurred inside the same scene.
+    assert(scene.cue_trace.size() == 5);
+    assert(scene.cue_trace[0].neuron == 1 && scene.cue_trace[0].offset_ms == 0);
+    assert(scene.cue_trace[1].neuron == 2 && scene.cue_trace[1].offset_ms == 0);
+    assert(scene.cue_trace[2].neuron == 3 && scene.cue_trace[2].offset_ms == 0);
+    assert(scene.cue_trace[3].neuron == 4 && scene.cue_trace[3].offset_ms == 100);
+    assert(scene.cue_trace[4].neuron == 5 && scene.cue_trace[4].offset_ms == 100);
+
+    const auto middle = memory.recall(1'300, continuation_cue);
+    assert(middle.episode != nullptr);
+    assert(middle.episode == &scene);
+    assert(middle.matched_offset_ms == 100);
+
+    const auto opening = memory.recall(1'400, anchor);
+    assert(opening.episode != nullptr);
+    assert(opening.matched_offset_ms == 0);
+
     // Recalling a scene may update last_recalled_ms, but it must not extend the
     // scene's lived end time and accidentally absorb a later unrelated event.
-    const auto recalled = memory.recall(1'400, anchor);
-    assert(recalled.episode != nullptr);
-    assert(recalled.episode->ended_ms == 1'170);
+    assert(opening.episode->ended_ms == 1'170);
 
     const std::vector<std::uint32_t> later_activity{30, 31};
     const std::vector<std::uint16_t> later_time{1, 10};
@@ -44,7 +59,10 @@ int main() {
     assert(memory.size() == 2);
     assert(memory.episodes().back().born_ms == 1'700);
     assert(memory.episodes().back().trace.size() == 2);
+    assert(memory.episodes().back().cue_trace.size() == anchor.size());
 
     std::cout << "ok: first_trace=" << scene.trace.size()
+              << " cue_trace=" << scene.cue_trace.size()
+              << " midpoint=" << middle.matched_offset_ms
               << " scenes=" << memory.size() << '\n';
 }

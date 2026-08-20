@@ -94,7 +94,9 @@ private:
 
     void begin_experience();
     void remember_experience(const std::vector<std::uint32_t>& cue);
-    void replay_episode(const Episode& episode, float amplitude);
+    void replay_episode(const Episode& episode,
+                        float amplitude,
+                        std::uint16_t start_offset_ms = 0);
     void sleep_maintenance();
 
     void record_coactivity(std::uint32_t neuron);
