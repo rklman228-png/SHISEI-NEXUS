@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - session.tsv
+      - visual_inputs/**
 
 permissions:
   contents: write
@@ -27,17 +28,33 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp session.tsv /tmp/caregiver-session.tsv
+          rm -rf /tmp/caregiver-bundle
+          mkdir -p /tmp/caregiver-bundle
+          cp session.tsv /tmp/caregiver-bundle/session.tsv
+          if [ -d visual_inputs ]; then
+            cp -a visual_inputs /tmp/caregiver-bundle/visual_inputs
+          fi
+
           # Comments and blank lines are caregiver-side metadata only. They must
           # never create a second subjective experience for an otherwise
-          # identical session.
+          # identical session. Visual bytes, however, are part of the experience
+          # identity: changing a single pixel produces a different hash.
           awk '
             { sub(/\r$/, "") }
             /^[[:space:]]*#/ { next }
             /^[[:space:]]*$/ { next }
             { print }
-          ' /tmp/caregiver-session.tsv > /tmp/caregiver-session.semantic.tsv
-          session_hash=$(sha256sum /tmp/caregiver-session.semantic.tsv | awk '{print $1}')
+          ' /tmp/caregiver-bundle/session.tsv > /tmp/caregiver-bundle/session.semantic.tsv
+
+          {
+            cat /tmp/caregiver-bundle/session.semantic.tsv
+            if [ -d /tmp/caregiver-bundle/visual_inputs ]; then
+              find /tmp/caregiver-bundle/visual_inputs -type f -print0 \
+                | LC_ALL=C sort -z \
+                | xargs -0 -r sha256sum
+            fi
+          } | sha256sum | awk '{print $1}' > /tmp/session.hash
+          session_hash=$(cat /tmp/session.hash)
           echo "SESSION_HASH=$session_hash" >> "$GITHUB_ENV"
 
           git fetch origin \
@@ -63,7 +80,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          /tmp/shisei-build/shisei_nursery --session /tmp/shisei.chk /tmp/caregiver-session.tsv \
+          /tmp/shisei-build/shisei_nursery --session \
+            /tmp/shisei.chk /tmp/caregiver-bundle/session.tsv \
             | tee /tmp/shisei_session.log
           bytes=$(stat -c%s /tmp/shisei.chk)
           echo "CHECKPOINT_BYTES=$bytes" >> "$GITHUB_ENV"
@@ -84,9 +102,14 @@ jobs:
           git checkout -B life origin/life
           mkdir -p state sessions
           cp /tmp/shisei.chk state/shisei.chk
-          cp /tmp/caregiver-session.tsv "sessions/${stamp}-${short}.tsv"
-          cp /tmp/caregiver-session.semantic.tsv "sessions/${stamp}-${short}.semantic.tsv"
+          cp /tmp/caregiver-bundle/session.tsv "sessions/${stamp}-${short}.tsv"
+          cp /tmp/caregiver-bundle/session.semantic.tsv "sessions/${stamp}-${short}.semantic.tsv"
           cp /tmp/shisei_session.log "sessions/${stamp}-${short}.log"
+          if [ -d /tmp/caregiver-bundle/visual_inputs ]; then
+            mkdir -p "sessions/${stamp}-${short}.assets"
+            cp -a /tmp/caregiver-bundle/visual_inputs \
+              "sessions/${stamp}-${short}.assets/visual_inputs"
+          fi
 
           cat >> JOURNAL.md <<EOF
 
@@ -94,11 +117,11 @@ jobs:
 
           - source commit: ${source_commit}
           - caregiver control commit: ${GITHUB_SHA}
-          - semantic session SHA-256: ${SESSION_HASH}
+          - semantic session+visual-assets SHA-256: ${SESSION_HASH}
           - checkpoint bytes: ${CHECKPOINT_BYTES}
           - checkpoint SHA-256: ${checkpoint_sha}
           - neural stats: ${stats}
-          - interaction was chosen externally by the caregiver after observing prior behavior; comments and blank lines were excluded from session identity, while the brain received the archived sensory events, speech and subjective time
+          - interaction was chosen externally by the caregiver after observing prior behavior; comments and blank lines were excluded from session identity, while exact visual asset bytes, sensory events, speech and subjective time were archived as lived input
           EOF
 
           git config user.name "Shisei Life Keeper"
