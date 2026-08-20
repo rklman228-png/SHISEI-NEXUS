@@ -76,6 +76,18 @@ struct VisionResult {
 
 class VisionSystem {
 public:
+    static constexpr std::uint32_t kHighResAfferentBase = 0x60000000U;
+    static constexpr std::uint16_t kHighResGanglionSide = 48U;
+    static constexpr std::uint32_t kRetinalPathways = 8U;
+    static constexpr std::uint32_t kEyes = 2U;
+    static constexpr std::uint32_t kHighResAfferentCount =
+        static_cast<std::uint32_t>(kHighResGanglionSide) * kHighResGanglionSide *
+        kRetinalPathways * kEyes;
+
+    [[nodiscard]] static constexpr bool is_high_res_afferent(std::uint32_t id) noexcept {
+        return id >= kHighResAfferentBase &&
+               id < kHighResAfferentBase + kHighResAfferentCount;
+    }
     VisionSystem() = default;
     VisionSystem(std::uint32_t sensory_begin, std::uint32_t sensory_capacity) {
         configure(sensory_begin, sensory_capacity);

@@ -209,7 +209,7 @@ void VisionSystem::configure(std::uint32_t sensory_begin, std::uint32_t sensory_
     sensory_count_ = 0;
     sensory_begin_ = sensory_begin;
 
-    for (std::uint16_t side = 24; side >= 2; --side) {
+    for (std::uint16_t side = VisionSystem::kHighResGanglionSide; side >= 2; --side) {
         const auto need = static_cast<std::uint32_t>(side) * side * kChannels * kEyes;
         if (need <= sensory_capacity) {
             ganglion_side_ = side;

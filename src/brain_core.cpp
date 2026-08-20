@@ -15,6 +15,50 @@ Brain::Brain(BrainConfig cfg)
       memory_(cfg.memory_max_episodes, cfg.memory_engram_neurons),
       maintenance_rng_(cfg.seed ^ 0x534C454550ULL) {}
 
+bool Brain::high_res_vision_enabled() const noexcept {
+    if (cfg_.neurons == 0 || cfg_.dendrites_per_neuron == 0) return false;
+    const auto legacy_end = std::min(cfg_.sensory_neurons, cfg_.neurons);
+    const auto motor_count = std::min(cfg_.motor_neurons, cfg_.neurons);
+    const auto motor_first = cfg_.neurons - motor_count;
+    return motor_first > legacy_end + VisionSystem::kHighResAfferentCount;
+}
+
+void Brain::configure_vision_anatomy() {
+    const auto sensory_end = std::min(cfg_.sensory_neurons, cfg_.neurons);
+    const auto text_end = std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons});
+    const auto legacy_capacity = sensory_end > text_end ? sensory_end - text_end : 0U;
+    legacy_vision_.configure(text_end, legacy_capacity);
+    if (high_res_vision_enabled()) {
+        vision_.configure(VisionSystem::kHighResAfferentBase, VisionSystem::kHighResAfferentCount);
+    } else {
+        vision_.configure(text_end, legacy_capacity);
+    }
+    legacy_vision_.set_gaze(vision_.gaze_x(), vision_.gaze_y());
+}
+
+void Brain::project_visual_afferent(const RetinalSpike& spike) {
+    if (!VisionSystem::is_high_res_afferent(spike.sensory_neuron)) {
+        stimulate(spike.sensory_neuron, 16.0F + 5.0F * spike.response);
+        return;
+    }
+    constexpr std::uint32_t side = VisionSystem::kHighResGanglionSide;
+    constexpr std::uint32_t plane = side * side;
+    constexpr std::uint32_t eye_stride = plane * VisionSystem::kRetinalPathways;
+    const auto relative = spike.sensory_neuron - VisionSystem::kHighResAfferentBase;
+    const auto eye = std::min<std::uint32_t>(1U, relative / eye_stride);
+    const auto column = relative % eye_stride;
+    const auto cortex_begin = std::min(cfg_.sensory_neurons, cfg_.neurons);
+    const auto target = cortex_begin + column * 2U + eye;
+    if (target >= cfg_.neurons || target >= oculomotor_begin()) return;
+    const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;
+    const auto b0 = static_cast<std::uint16_t>((column + eye * 7U) % cfg_.dendrites_per_neuron);
+    const auto b1 = static_cast<std::uint16_t>((b0 + 11U) % cfg_.dendrites_per_neuron);
+    const float drive = 0.60F + 0.72F * std::clamp(spike.response, 0.0F, 1.0F);
+    dendrite_v_[base + b0] += drive;
+    dendrite_v_[base + b1] += drive * 0.88F;
+    activate(target);
+}
+
 void Brain::initialize() {
     if (cfg_.text_sensory_neurons > cfg_.sensory_neurons ||
         cfg_.sensory_neurons > cfg_.neurons ||
@@ -24,6 +68,7 @@ void Brain::initialize() {
         throw std::invalid_argument("invalid Shisei brain configuration");
     }
 
+    configure_vision_anatomy();
     network_.initialize(cfg_);
     soma_v_.assign(cfg_.neurons, -65.0F);
     adaptation_.assign(cfg_.neurons, 0.0F);

@@ -319,7 +319,7 @@ void Brain::decode_oculomotor_window() {
             case 3: y += kSaccadeStep; break;
             default: break;
         }
-        vision_.set_gaze(x, y);
+        set_gaze(x, y);
         eye_motor_suppress_until_ms_[winner] = now + 30U;
         eye_motor_command_until_ms_[winner] = std::max(
             eye_motor_command_until_ms_[winner], now + kEyeNoveltyCooldownMs);
