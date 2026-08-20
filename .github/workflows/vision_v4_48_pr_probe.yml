@@ -14,14 +14,37 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Apply disposable 48x48 optic-nerve anatomy
+      - name: Apply disposable 48x48 optic-nerve anatomy with sparse retinal ingress
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('include/shisei/config.hpp'); s=p.read_text(); old="std::uint32_t sensory_neurons = 4'096;"; new="std::uint32_t sensory_neurons = 38'912;"; assert old in s; p.write_text(s.replace(old,new,1))
-          p=Path('src/vision.cpp'); s=p.read_text(); old='for (std::uint16_t side = 24; side >= 2; --side) {'; new='for (std::uint16_t side = 48; side >= 2; --side) {'; assert old in s; p.write_text(s.replace(old,new,1))
+
+          p=Path('include/shisei/config.hpp')
+          s=p.read_text()
+          old="std::uint32_t sensory_neurons = 4'096;"
+          new="std::uint32_t sensory_neurons = 38'912;"
+          assert old in s
+          p.write_text(s.replace(old,new,1))
+
+          p=Path('src/vision.cpp')
+          s=p.read_text()
+          old='for (std::uint16_t side = 24; side >= 2; --side) {'
+          new='for (std::uint16_t side = 48; side >= 2; --side) {'
+          assert old in s
+          p.write_text(s.replace(old,new,1))
+
+          p=Path('src/brain_core.cpp')
+          s=p.read_text()
+          old='''        if (ev.target >= cfg_.neurons) continue;\n        const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);'''
+          new='''        if (ev.target >= cfg_.neurons) continue;\n        // Retinal afferents are a sensory border, not recurrent cortex.\n        if (vision_.enabled() && ev.target >= vision_.sensory_begin() &&\n            ev.target < vision_.sensory_end()) continue;\n        const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);'''
+          assert old in s
+          s=s.replace(old,new,1)
+          old='''    const auto begin = network_.edge_begin(neuron);\n    const auto end = network_.edge_end(neuron);'''
+          new='''    const auto begin = network_.edge_begin(neuron);\n    auto end = network_.edge_end(neuron);\n    // A retinal ganglion afferent should not behave like a 1000-fanout cortical\n    // neuron. Keep a sparse feed-forward projection while preserving the full\n    // 48x48 optic-nerve identity and the unchanged 100M recurrent network.\n    if (vision_.enabled() && neuron >= vision_.sensory_begin() &&\n        neuron < vision_.sensory_end()) {\n        end = std::min<std::uint64_t>(end, begin + 96ULL);\n    }'''
+          assert old in s
+          p.write_text(s.replace(old,new,1))
           PY
       - name: Configure and build
         run: |
