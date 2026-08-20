@@ -33,10 +33,10 @@ jobs:
           sha256sum /tmp/shisei.chk
           test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
 
-      - name: Build diagnostic only
+      - name: Build diagnostics only
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
-          cmake --build build --parallel 2 --target shisei_visual_prediction_probe
+          cmake --build build --parallel 2 --target shisei_visual_prediction_probe shisei_exact_visual_phase_probe
 
       - name: Probe visual trajectory completion without saving
         shell: bash
@@ -44,8 +44,11 @@ jobs:
           set -euo pipefail
           before=$(sha256sum /tmp/shisei.chk | awk '{print $1}')
           ./build/shisei_visual_prediction_probe /tmp/shisei.chk /tmp/visual | tee /tmp/visual-prediction.log
+          ./build/shisei_exact_visual_phase_probe /tmp/shisei.chk | tee /tmp/exact-visual-phase.log
           after=$(sha256sum /tmp/shisei.chk | awk '{print $1}')
           test "$before" = "$after"
           grep '^probe=movement' /tmp/visual-prediction.log
           grep '^probe=return' /tmp/visual-prediction.log
           grep '^control=novel' /tmp/visual-prediction.log
+          grep '^exact_phase_probe' /tmp/exact-visual-phase.log
+          grep '^exact_recall=' /tmp/exact-visual-phase.log
