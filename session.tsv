@@ -1,14 +1,14 @@
-# First canonical causal experience. The familiar A identity appears in a stable pre-state, then during a repeated intervention-pattern, then in a changed post-state. The same transition is experienced again in a different context. No language, requested response, correctness signal or reward is supplied; the brain only receives the sensory sequence and subjective time.
-SENSE	0xBA110001	0x57A70001	0x71000008
+# Contrasting causal experience for the familiar B identity. It shares the same pre-state and intervention pattern as A but reaches a different post-state, repeated in two changing contexts. No language, requested response, correctness signal or reward is supplied.
+SENSE	0xC0BE0001	0x57A70001	0x7100000C
 WAIT	180
-SENSE	0xBA110001	0xAC710001	0x71000008
+SENSE	0xC0BE0001	0xAC710001	0x7100000C
 WAIT	160
-SENSE	0xBA110001	0x57A70002	0x71000009
+SENSE	0xC0BE0001	0x57A70003	0x7100000D
 WAIT	650
-SENSE	0xBA110001	0x57A70001	0x7100000A
+SENSE	0xC0BE0001	0x57A70001	0x7100000E
 WAIT	190
-SENSE	0xBA110001	0xAC710001	0x7100000A
+SENSE	0xC0BE0001	0xAC710001	0x7100000E
 WAIT	170
-SENSE	0xBA110001	0x57A70002	0x7100000B
+SENSE	0xC0BE0001	0x57A70003	0x7100000F
 WAIT	850
 SLEEP	1600
