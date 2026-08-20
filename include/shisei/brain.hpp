@@ -72,7 +72,10 @@ public:
     VisionResult present_visual_frame(const RgbFrame& frame,
                                       std::uint32_t frame_ms = 40,
                                       bool collect_debug = false);
-    void set_gaze(float x, float y) noexcept { vision_.set_gaze(x, y); }
+    void set_gaze(float x, float y) noexcept {
+        vision_.set_gaze(x, y);
+        legacy_vision_.set_gaze(x, y);
+    }
 
     void think(std::uint32_t subjective_ms);
     void sleep(std::uint32_t subjective_ms);
@@ -133,6 +136,9 @@ private:
                                  float gain);
 
     void mark_edge_dirty(std::uint64_t edge_index);
+    void configure_vision_anatomy();
+    [[nodiscard]] bool high_res_vision_enabled() const noexcept;
+    void project_visual_afferent(const RetinalSpike& spike);
 
     [[nodiscard]] std::uint32_t motor_begin() const noexcept;
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
@@ -157,6 +163,7 @@ private:
     EventQueue queue_;
     TextCodec text_;
     VisionSystem vision_;
+    VisionSystem legacy_vision_;
     TierManager tiers_;
     MemorySystem memory_;
     XorShift64 maintenance_rng_;

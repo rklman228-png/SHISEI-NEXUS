@@ -1,0 +1,111 @@
+name: Shisei Human Eye v4 Life Rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: human-eye-v4-life-readonly
+  cancel-in-progress: true
+
+jobs:
+  canonical-v11-v4-readonly:
+    if: github.head_ref == 'human-eye-v4-48x48'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Freeze canonical life bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          sha256sum /tmp/shisei.chk | awk '{print $1}' > /tmp/before.sha
+      - name: Build v4 and regress
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+          cmake --build build --parallel 2 --target shisei_vision_v4 shisei_vision_v4_probe shisei_nursery
+          ./build/shisei_vision_v4
+      - name: Load real life read-only under v4
+        run: |
+          ./build/shisei_vision_v4_probe /tmp/shisei.chk | tee /tmp/probe.log
+          grep 'ganglion_side=48' /tmp/probe.log
+          grep 'optic_afferents=36864' /tmp/probe.log
+      - name: Disposable continuation and reload
+        shell: bash
+        run: |
+          set -euo pipefail
+          before=$(sed -n 's/^subjective_ms=\([0-9]*\).*/\1/p' /tmp/probe.log)
+          printf 'WAIT\t1\n' > /tmp/session.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/session.tsv | tee /tmp/continue.log
+          ./build/shisei_vision_v4_probe /tmp/shisei.chk | tee /tmp/reload.log
+          after=$(sed -n 's/^subjective_ms=\([0-9]*\).*/\1/p' /tmp/reload.log)
+          test "$after" -eq "$((before+1))"
+          test "$(stat -c%s /tmp/shisei.chk)" -lt 94371840
+      - name: Canonical branch was untouched
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/canonical-after.chk
+          sha256sum /tmp/canonical-after.chk | awk '{print $1}' > /tmp/after.sha
+          diff -u /tmp/before.sha /tmp/after.sha
+
+  full-100m-v4-performance:
+    if: github.head_ref == 'human-eye-v4-48x48'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build release nursery
+        run: |
+          cmake -S . -B build-perf -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build-perf --parallel 2 --target shisei_nursery shisei_vision_v4_probe
+      - name: Generate deterministic fine-detail scene
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          w=h=192; cx=cy=96; r=42; data=bytearray()
+          for y in range(h):
+              for x in range(w):
+                  dx=x-cx; dy=y-cy
+                  if dx*dx+dy*dy <= r*r:
+                      # Fine but low-amplitude gradients/marks exercise high-res sampling.
+                      shade=max(0,min(48,(cx-x)//2+(cy-y)//3))
+                      freckle = 18 if ((x*17+y*29) % 97 == 0) else 0
+                      data += bytes((min(255,190+shade+freckle), max(10,30-freckle//3), 25))
+                  else:
+                      data += bytes((218,218,218))
+          Path('/tmp/red_ball.ppm').write_bytes(f'P6\n{w} {h}\n255\n'.encode()+data)
+          Path('/tmp/session.tsv').write_text('SEE\tred_ball.ppm\t80\nWAIT\t80\n')
+          PY
+      - name: Birth disposable full 100M brain
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v ./build-perf/shisei_nursery --birth /tmp/v4-100m.chk \
+            2> /tmp/birth.time | tee /tmp/birth.log
+          grep 'Maximum resident set size' /tmp/birth.time
+          grep 'Elapsed (wall clock) time' /tmp/birth.time
+          ./build-perf/shisei_vision_v4_probe /tmp/v4-100m.chk
+      - name: Measure one final-v4 visual event
+        shell: bash
+        working-directory: /tmp
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v "$GITHUB_WORKSPACE/build-perf/shisei_nursery" \
+            --session /tmp/v4-100m.chk /tmp/session.tsv \
+            2> /tmp/vision.time | tee /tmp/vision.log
+          grep '^World: visual frame' /tmp/vision.log
+          grep '^subjective_ms=' /tmp/vision.log
+          grep 'Maximum resident set size' /tmp/vision.time
+          grep 'Elapsed (wall clock) time' /tmp/vision.time

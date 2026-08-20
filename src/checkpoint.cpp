@@ -464,8 +464,12 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
             e.trace = rv<TimedEngramNode>(
                 i, static_cast<std::uint64_t>(c.memory_engram_neurons) * 2ULL);
         }
-        for (const auto q : e.cue) if (q >= c.neurons) throw std::runtime_error("bad memory cue");
-        for (const auto& q : e.cue_trace) if (q.neuron >= c.neurons) throw std::runtime_error("bad memory cue trace");
+        for (const auto q : e.cue)
+            if (q >= c.neurons && !VisionSystem::is_high_res_afferent(q))
+                throw std::runtime_error("bad memory cue");
+        for (const auto& q : e.cue_trace)
+            if (q.neuron >= c.neurons && !VisionSystem::is_high_res_afferent(q.neuron))
+                throw std::runtime_error("bad memory cue trace");
         for (const auto q : e.engram) if (q >= c.neurons) throw std::runtime_error("bad memory engram");
         for (const auto& q : e.trace) if (q.neuron >= c.neurons) throw std::runtime_error("bad memory trace");
         if (e.ended_ms < e.born_ms) throw std::runtime_error("bad memory interval");
@@ -514,15 +518,16 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     queue_ = EventQueue(static_cast<std::uint32_t>(sn));
     queue_.restore_slots(std::move(slots));
     text_ = TextCodec(0, std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons}));
-    const auto sensory_end = std::min(cfg_.sensory_neurons, cfg_.neurons);
-    const auto text_end = std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons});
-    vision_.configure(text_end, sensory_end > text_end ? sensory_end - text_end : 0U);
+    configure_vision_anatomy();
     if (is_v11 && !retinal_adaptation.empty()) {
-        vision_.restore_state(gaze_x, gaze_y,
-                              std::move(retinal_adaptation),
-                              std::move(retinal_previous));
+        auto legacy_adaptation = retinal_adaptation;
+        auto legacy_previous = retinal_previous;
+        vision_.restore_state(gaze_x, gaze_y, std::move(retinal_adaptation), std::move(retinal_previous));
+        if (high_res_vision_enabled()) {
+            legacy_vision_.restore_state(gaze_x, gaze_y, std::move(legacy_adaptation), std::move(legacy_previous));
+        }
     } else {
-        vision_.set_gaze(gaze_x, gaze_y);
+        set_gaze(gaze_x, gaze_y);
     }
     tiers_ = TierManager(static_cast<std::uint32_t>(expected_heat));
     tiers_.restore_states(std::move(heat));
