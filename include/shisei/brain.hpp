@@ -43,6 +43,20 @@ struct MotorWindowTelemetry {
     std::array<std::uint16_t, 256> votes{};
 };
 
+struct EyeMotorTelemetry {
+    std::uint64_t decoded_at_ms = 0;
+    std::uint16_t best_votes = 0;
+    std::uint16_t runner_up_votes = 0;
+    std::uint16_t threshold = 0;
+    std::uint8_t winner = 0;
+    bool moved = false;
+    float gaze_x_before = 0.5F;
+    float gaze_y_before = 0.5F;
+    float gaze_x_after = 0.5F;
+    float gaze_y_after = 0.5F;
+    std::array<std::uint16_t, 4> votes{};
+};
+
 class Brain {
 public:
     explicit Brain(BrainConfig cfg);
@@ -80,6 +94,9 @@ public:
     }
     [[nodiscard]] const MotorWindowTelemetry& motor_telemetry() const noexcept {
         return motor_telemetry_;
+    }
+    [[nodiscard]] const EyeMotorTelemetry& eye_motor_telemetry() const noexcept {
+        return eye_motor_telemetry_;
     }
     [[nodiscard]] std::size_t modified_synapse_count() const noexcept { return dirty_edges_.size(); }
 
@@ -120,9 +137,16 @@ private:
     [[nodiscard]] std::uint32_t motor_begin() const noexcept;
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
     motor_channel(unsigned char byte) const noexcept;
+    [[nodiscard]] std::uint32_t oculomotor_begin() const noexcept;
+    [[nodiscard]] std::uint32_t oculomotor_count() const noexcept;
+    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
+    oculomotor_channel(std::uint8_t direction) const noexcept;
     void observe_motor_spike(std::uint32_t neuron);
+    void observe_oculomotor_spike(std::uint32_t neuron);
     void decode_motor_window();
+    void decode_oculomotor_window();
     void maybe_motor_explore();
+    void maybe_oculomotor_explore();
     void bind_reafferent_inverse(std::span<const std::uint32_t> sensory,
                                  std::uint32_t motor_first,
                                  std::uint32_t motor_last);
@@ -177,6 +201,12 @@ private:
     std::uint64_t last_motor_emit_ms_ = 0;
     std::uint8_t last_motor_byte_ = 0;
     bool have_last_motor_byte_ = false;
+
+    std::array<std::uint16_t, 4> eye_motor_votes_{};
+    std::array<std::uint64_t, 4> eye_motor_suppress_until_ms_{};
+    std::array<std::uint64_t, 4> eye_motor_command_until_ms_{};
+    EyeMotorTelemetry eye_motor_telemetry_{};
+    std::uint64_t next_eye_motor_decode_ms_ = 0;
 
     float modulator_ = 0.0F;
     BrainStats stats_{};
