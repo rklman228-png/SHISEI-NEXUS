@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 1.8.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 1.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,4 +79,8 @@ if(SHISEI_BUILD_TESTS)
     add_executable(shisei_vision tests/vision.cpp)
     target_link_libraries(shisei_vision PRIVATE shisei_core)
     add_test(NAME shisei_vision COMMAND shisei_vision)
+
+    add_executable(shisei_vision_state tests/vision_state.cpp)
+    target_link_libraries(shisei_vision_state PRIVATE shisei_core)
+    add_test(NAME shisei_vision_state COMMAND shisei_vision_state)
 endif()
