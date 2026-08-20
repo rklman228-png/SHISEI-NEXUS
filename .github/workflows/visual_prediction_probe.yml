@@ -1,0 +1,58 @@
+name: Shisei Visual Prediction Probe
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-life-visual-completion:
+    if: github.head_ref == 'visual-prediction-probe-v201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Freeze post-scene canonical life and exact archived frames
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          life_commit=9a43c2f
+          session_dir=sessions/20260820T201737Z-8804c647a8c2.assets/visual_inputs
+          git cat-file -e "${life_commit}^{commit}"
+          git show "${life_commit}:state/shisei.chk" > /tmp/shisei.chk
+          mkdir -p /tmp/visual
+          for file in first_00.ppm first_01.ppm first_02.ppm first_03.ppm first_04.ppm first_05.ppm first_blank.ppm; do
+            git show "${life_commit}:${session_dir}/${file}" > "/tmp/visual/${file}"
+          done
+          sha256sum /tmp/shisei.chk
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+
+      - name: Build diagnostics only
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_visual_prediction_probe shisei_exact_visual_phase_probe shisei_compact_return_probe
+
+      - name: Probe visual trajectory completion without saving
+        shell: bash
+        run: |
+          set -euo pipefail
+          before=$(sha256sum /tmp/shisei.chk | awk '{print $1}')
+          ./build/shisei_visual_prediction_probe /tmp/shisei.chk /tmp/visual | tee /tmp/visual-prediction.log
+          ./build/shisei_exact_visual_phase_probe /tmp/shisei.chk | tee /tmp/exact-visual-phase.log
+          ./build/shisei_compact_return_probe /tmp/shisei.chk | tee /tmp/compact-return.log
+          after=$(sha256sum /tmp/shisei.chk | awk '{print $1}')
+          test "$before" = "$after"
+          grep '^probe=movement' /tmp/visual-prediction.log
+          grep '^probe=return' /tmp/visual-prediction.log
+          grep '^control=novel' /tmp/visual-prediction.log
+          grep '^exact_phase_probe' /tmp/exact-visual-phase.log
+          grep '^exact_recall=' /tmp/exact-visual-phase.log
+          grep '^compact_return_probe' /tmp/compact-return.log
+          grep '^compact_recall=' /tmp/compact-return.log
+          grep '^compact_future=' /tmp/compact-return.log
