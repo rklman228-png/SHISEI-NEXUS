@@ -6,12 +6,15 @@ on:
     paths:
       - .github/scripts/apply_visual_detail_v2.py
       - .github/workflows/visual_detail_v2_validate.yml
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: write
 
 jobs:
   validate-detail-v2:
+    if: github.event_name == 'push' || github.head_ref == 'visual-detail-v2-dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -20,7 +23,10 @@ jobs:
           ref: visual-detail-v2-dev
           fetch-depth: 1
       - name: Apply candidate
-        run: python3 .github/scripts/apply_visual_detail_v2.py
+        run: |
+          if ! grep -q 'visual_world_prediction_' include/shisei/brain.hpp; then
+            python3 .github/scripts/apply_visual_detail_v2.py
+          fi
       - name: Build, test, benchmark and persist report
         shell: bash
         run: |
