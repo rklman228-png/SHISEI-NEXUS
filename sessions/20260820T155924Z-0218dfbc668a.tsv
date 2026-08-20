@@ -1,0 +1,12 @@
+# First canonical Human Eye v2 physiology scene. Neutral light -> near-darkness -> neutral light. No words, labels, requested response, reward or correction.
+SEE	visual_inputs/first_blank.ppm	100
+WAIT	450
+SEE	visual_inputs/dark_00.ppm	100
+WAIT	1400
+SEE	visual_inputs/dark_00.ppm	100
+WAIT	1200
+SEE	visual_inputs/first_blank.ppm	100
+WAIT	550
+SEE	visual_inputs/first_blank.ppm	100
+WAIT	800
+SLEEP	4500
