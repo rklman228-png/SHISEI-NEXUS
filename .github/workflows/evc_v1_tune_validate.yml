@@ -5,6 +5,7 @@ on:
     branches: [early-visual-cortex-v1]
     paths:
       - .github/scripts/tune_early_visual_cortex_v1.py
+      - .github/scripts/fix_active_assert_regressions.py
       - .github/workflows/evc_v1_tune_validate.yml
 
 permissions:
@@ -19,8 +20,10 @@ jobs:
         with:
           ref: early-visual-cortex-v1
           fetch-depth: 1
-      - name: Apply tuning patch
-        run: python3 .github/scripts/tune_early_visual_cortex_v1.py
+      - name: Apply tuning patches
+        run: |
+          python3 .github/scripts/tune_early_visual_cortex_v1.py
+          python3 .github/scripts/fix_active_assert_regressions.py
       - name: Validate real assertions and publish report
         shell: bash
         run: |
@@ -115,7 +118,7 @@ jobs:
           git config user.email 'shisei-cortex@users.noreply.github.com'
           git add -- diagnostics/early_visual_cortex_v1_tuned.md
           if [ $rc -eq 0 ]; then
-            git add -- include/shisei/brain.hpp src/brain_core.cpp CMakeLists.txt tests/early_visual_cortex.cpp
+            git add -- include/shisei/brain.hpp src/brain_core.cpp src/brain_motor.cpp CMakeLists.txt tests/vision_state.cpp tests/early_visual_cortex.cpp
           fi
           git diff --cached --check
           git commit -m "$([ $rc -eq 0 ] && echo 'Tune Early Visual Cortex v1 with active regression checks' || echo 'Record Early Visual Cortex v1 tuning failure')"
