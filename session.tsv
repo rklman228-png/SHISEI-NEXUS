@@ -1,4 +1,5 @@
 # First canonical Human Eye v2 physiology scene. Neutral light -> near-darkness -> neutral light. No words, labels, requested response, reward or correction.
+# scheduler retry metadata only; excluded from semantic experience hash
 SEE	visual_inputs/first_blank.ppm	100
 WAIT	450
 SEE	visual_inputs/dark_00.ppm	100
