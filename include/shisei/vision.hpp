@@ -40,6 +40,8 @@ enum class RetinalChannel : std::uint8_t {
     GreenRed = 3,
     BlueYellow = 4,
     YellowBlue = 5,
+    MotionOn = 6,
+    MotionOff = 7,
 };
 
 struct RetinalSpike {
@@ -63,7 +65,7 @@ struct VisionDebugFrame {
     std::array<std::vector<float>, 2> m_cones;
     std::array<std::vector<float>, 2> s_cones;
     std::array<std::vector<float>, 2> rods;
-    std::array<std::array<std::vector<float>, 6>, 2> ganglion;
+    std::array<std::array<std::vector<float>, 8>, 2> ganglion;
 };
 
 struct VisionResult {
@@ -99,10 +101,18 @@ public:
 
     [[nodiscard]] const std::vector<float>& adaptation() const noexcept { return adaptation_; }
     [[nodiscard]] const std::vector<float>& previous_luminance() const noexcept { return previous_luminance_; }
+    [[nodiscard]] float global_adaptation() const noexcept { return global_adaptation_; }
+    [[nodiscard]] float pupil_gain() const noexcept { return pupil_gain_; }
+
+    // Older V11 checkpoints contain the same two retinal planes at a smaller
+    // resolution. restore_state() resamples those physiological fields onto the
+    // current receptor mosaic rather than discarding the lived light history.
     void restore_state(float gaze_x,
                        float gaze_y,
                        std::vector<float> adaptation,
-                       std::vector<float> previous_luminance);
+                       std::vector<float> previous_luminance,
+                       float global_adaptation = -1.0F,
+                       float pupil_gain = -1.0F);
 
     static RgbFrame load_ppm(const std::filesystem::path& path);
     static void save_ppm(const std::filesystem::path& path, const RgbFrame& frame);
@@ -122,6 +132,8 @@ private:
     std::uint16_t receptor_side_ = 0;
     float gaze_x_ = 0.5F;
     float gaze_y_ = 0.5F;
+    float global_adaptation_ = 0.18F;
+    float pupil_gain_ = 1.0F;
     std::vector<float> adaptation_;
     std::vector<float> previous_luminance_;
 };
