@@ -1,6 +1,7 @@
 #include "shisei/brain.hpp"
 
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -13,9 +14,11 @@ namespace {
 constexpr std::array<char, 8> kMagicV8{'S','H','I','S','E','I','0','8'};
 constexpr std::array<char, 8> kMagicV9{'S','H','I','S','E','I','0','9'};
 constexpr std::array<char, 8> kMagicV10{'S','H','I','S','E','I','1','0'};
+constexpr std::array<char, 8> kMagicV11{'S','H','I','S','E','I','1','1'};
 constexpr std::uint32_t kVersionV8 = 8;
 constexpr std::uint32_t kVersionV9 = 9;
 constexpr std::uint32_t kVersionV10 = 10;
+constexpr std::uint32_t kVersionV11 = 11;
 
 template <class T>
 void wp(std::ostream& o, const T& v) {
@@ -183,8 +186,8 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
     if (!o) throw std::runtime_error("cannot open checkpoint temp");
 
-    o.write(kMagicV10.data(), static_cast<std::streamsize>(kMagicV10.size()));
-    wp(o, kVersionV10);
+    o.write(kMagicV11.data(), static_cast<std::streamsize>(kMagicV11.size()));
+    wp(o, kVersionV11);
     wc(o, cfg_);
     wp(o, clock_.now_ms());
     wp(o, clock_.training_speed());
@@ -272,6 +275,18 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
         wv(o, e.trace);
     }
 
+    // V11 adds the peripheral visual organ and its independent effector state.
+    // These values are physiology, not learned semantic state: they preserve
+    // where the eyes were looking and how each receptor was light-adapted.
+    wp(o, eye_motor_votes_);
+    wp(o, eye_motor_suppress_until_ms_);
+    wp(o, eye_motor_command_until_ms_);
+    wp(o, next_eye_motor_decode_ms_);
+    wp(o, vision_.gaze_x());
+    wp(o, vision_.gaze_y());
+    wv(o, vision_.adaptation());
+    wv(o, vision_.previous_luminance());
+
     o.flush();
     if (!o) throw std::runtime_error("checkpoint flush failed");
     o.close();
@@ -297,8 +312,9 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     const bool is_v8 = magic == kMagicV8 && version == kVersionV8;
     const bool is_v9 = magic == kMagicV9 && version == kVersionV9;
     const bool is_v10 = magic == kMagicV10 && version == kVersionV10;
-    const bool has_temporal_state = is_v9 || is_v10;
-    if (!is_v8 && !is_v9 && !is_v10) {
+    const bool is_v11 = magic == kMagicV11 && version == kVersionV11;
+    const bool has_temporal_state = is_v9 || is_v10 || is_v11;
+    if (!is_v8 && !is_v9 && !is_v10 && !is_v11) {
         throw std::runtime_error("unsupported Shisei checkpoint version");
     }
 
@@ -433,7 +449,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
         e.salience = rp<float>(i);
         e.recalls = rp<std::uint32_t>(i);
         e.cue = rv<std::uint32_t>(i, c.memory_engram_neurons);
-        if (is_v10) {
+        if (is_v10 || is_v11) {
             e.cue_trace = rv<TimedEngramNode>(
                 i, static_cast<std::uint64_t>(c.memory_engram_neurons) * 4ULL);
         } else {
@@ -456,6 +472,28 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
         eps.push_back(std::move(e));
     }
 
+    std::array<std::uint16_t, 4> eye_votes{};
+    std::array<std::uint64_t, 4> eye_suppress{};
+    std::array<std::uint64_t, 4> eye_command{};
+    std::uint64_t next_eye_decode = t;
+    float gaze_x = 0.5F;
+    float gaze_y = 0.5F;
+    std::vector<float> retinal_adaptation;
+    std::vector<float> retinal_previous;
+    if (is_v11) {
+        eye_votes = rp<std::array<std::uint16_t, 4>>(i);
+        eye_suppress = rp<std::array<std::uint64_t, 4>>(i);
+        eye_command = rp<std::array<std::uint64_t, 4>>(i);
+        next_eye_decode = rp<std::uint64_t>(i);
+        gaze_x = rp<float>(i);
+        gaze_y = rp<float>(i);
+        if (!std::isfinite(gaze_x) || !std::isfinite(gaze_y)) {
+            throw std::runtime_error("bad gaze state");
+        }
+        retinal_adaptation = rv<float>(i, 1'000'000ULL);
+        retinal_previous = rv<float>(i, 1'000'000ULL);
+    }
+
     cfg_ = c;
     network_.initialize(cfg_);
     dirty_edge_bits_.assign((network_.edges().size() + 7U) / 8U, 0);
@@ -476,6 +514,16 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     queue_ = EventQueue(static_cast<std::uint32_t>(sn));
     queue_.restore_slots(std::move(slots));
     text_ = TextCodec(0, std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons}));
+    const auto sensory_end = std::min(cfg_.sensory_neurons, cfg_.neurons);
+    const auto text_end = std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons});
+    vision_.configure(text_end, sensory_end > text_end ? sensory_end - text_end : 0U);
+    if (is_v11 && !retinal_adaptation.empty()) {
+        vision_.restore_state(gaze_x, gaze_y,
+                              std::move(retinal_adaptation),
+                              std::move(retinal_previous));
+    } else {
+        vision_.set_gaze(gaze_x, gaze_y);
+    }
     tiers_ = TierManager(static_cast<std::uint32_t>(expected_heat));
     tiers_.restore_states(std::move(heat));
     memory_ = MemorySystem(cfg_.memory_max_episodes, cfg_.memory_engram_neurons);
@@ -509,6 +557,16 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     last_motor_emit_ms_ = lastemit;
     last_motor_byte_ = lastbyte;
     have_last_motor_byte_ = havelast;
+
+    eye_motor_votes_ = eye_votes;
+    eye_motor_suppress_until_ms_ = eye_suppress;
+    eye_motor_command_until_ms_ = eye_command;
+    next_eye_motor_decode_ms_ = next_eye_decode;
+    eye_motor_telemetry_ = {};
+    eye_motor_telemetry_.gaze_x_before = vision_.gaze_x();
+    eye_motor_telemetry_.gaze_y_before = vision_.gaze_y();
+    eye_motor_telemetry_.gaze_x_after = vision_.gaze_x();
+    eye_motor_telemetry_.gaze_y_after = vision_.gaze_y();
 
     stamp_ = stamp ? stamp : 1;
     experience_epoch_ = exp_epoch ? exp_epoch : 1;
