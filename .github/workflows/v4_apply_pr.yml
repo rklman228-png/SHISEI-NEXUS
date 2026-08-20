@@ -1,0 +1,30 @@
+name: Apply Human Eye v4 source migration
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.head_ref == 'human-eye-v4-48x48'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: human-eye-v4-48x48
+          fetch-depth: 0
+      - name: Apply source changes
+        run: python3 .github/scripts/apply_v4.py
+      - name: Commit implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f .github/workflows/v4_bootstrap.yml .github/workflows/v4_apply_pr.yml .github/scripts/apply_v4.py
+          git config user.name 'Shisei Vision Builder'
+          git config user.email 'shisei-vision@users.noreply.github.com'
+          git add -A
+          git commit -m 'Human Eye v4: 48x48 external optic nerve'
+          git push origin HEAD:refs/heads/human-eye-v4-48x48
