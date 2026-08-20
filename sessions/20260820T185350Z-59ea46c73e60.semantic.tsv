@@ -1,0 +1,21 @@
+SEE	visual_inputs/first_blank.ppm	120
+WAIT	350
+SEE	visual_inputs/first_00.ppm	90
+WAIT	150
+SEE	visual_inputs/first_01.ppm	90
+WAIT	150
+SEE	visual_inputs/first_02.ppm	90
+WAIT	150
+SEE	visual_inputs/first_03.ppm	90
+WAIT	150
+SEE	visual_inputs/first_04.ppm	90
+WAIT	150
+SEE	visual_inputs/first_05.ppm	120
+WAIT	450
+SEE	visual_inputs/first_blank.ppm	120
+WAIT	1200
+SEE	visual_inputs/first_blank.ppm	120
+WAIT	500
+SEE	visual_inputs/first_05.ppm	120
+WAIT	700
+SLEEP	5000

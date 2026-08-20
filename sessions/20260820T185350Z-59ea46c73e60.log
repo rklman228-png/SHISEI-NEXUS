@@ -1,0 +1,15 @@
+World: visual frame 8x8 retinal_spikes=26 active_afferents=22 gaze=0.555,0.995
+World: visual frame 8x8 retinal_spikes=112 active_afferents=79 gaze=0.500,1.000
+World: visual frame 8x8 retinal_spikes=148 active_afferents=102 gaze=0.445,1.000
+World: visual frame 8x8 retinal_spikes=167 active_afferents=120 gaze=0.445,1.000
+World: visual frame 8x8 retinal_spikes=159 active_afferents=109 gaze=0.390,1.000
+World: visual frame 8x8 retinal_spikes=125 active_afferents=83 gaze=0.335,1.000
+Shisei: \xcf
+World: visual frame 8x8 retinal_spikes=89 active_afferents=61 gaze=0.335,1.000
+World: visual frame 8x8 retinal_spikes=31 active_afferents=27 gaze=0.335,1.000
+Shisei: \x15\x0a
+World: visual frame 8x8 retinal_spikes=24 active_afferents=22 gaze=0.280,1.000
+Shisei: \xf5
+World: visual frame 8x8 retinal_spikes=68 active_afferents=51 gaze=0.225,1.000
+Shisei: \x89\xd7
+subjective_ms=1262980 spikes=72004 syn_events=72004000 memories=81 associations=180519 dirty_synapses=203359 babbles=1009 replays=8326
