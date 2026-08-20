@@ -106,6 +106,31 @@ std::vector<std::string_view> split_tabs(std::string_view line) {
     return parts;
 }
 
+std::filesystem::path resolve_bundle_path(const std::filesystem::path& session,
+                                          std::string_view relative_text) {
+    std::filesystem::path relative{std::string(relative_text)};
+    if (relative.empty() || relative.is_absolute()) {
+        throw std::runtime_error("SEE requires a relative caregiver-bundle path");
+    }
+    for (const auto& part : relative) {
+        if (part == "..") throw std::runtime_error("SEE path may not escape caregiver bundle");
+    }
+
+    const auto root = std::filesystem::weakly_canonical(session.parent_path());
+    const auto candidate = std::filesystem::weakly_canonical(root / relative);
+    auto r = root.begin();
+    auto c = candidate.begin();
+    for (; r != root.end(); ++r, ++c) {
+        if (c == candidate.end() || *r != *c) {
+            throw std::runtime_error("SEE path escaped caregiver bundle");
+        }
+    }
+    if (!std::filesystem::is_regular_file(candidate)) {
+        throw std::runtime_error("SEE visual frame does not exist");
+    }
+    return candidate;
+}
+
 void present_caregiver(shisei::Brain& brain) {
     // A stable sensory identity for the same caregiver. It says nothing about
     // kinship, authority, language, morality or the desired response.
@@ -139,6 +164,27 @@ void run_session(shisei::Brain& brain, const std::filesystem::path& path) {
             present_caregiver(brain);
             std::cout << "Father: " << text << '\n';
             brain.present_text(text, frame_ms);
+            drain_output(brain);
+            continue;
+        }
+
+        if (command == "SEE") {
+            if (parts.size() != 2 && parts.size() != 3) {
+                throw std::runtime_error("SEE needs a relative PPM path and optional frame milliseconds");
+            }
+            const auto frame_ms = parts.size() == 3 ? parse_ms(parts[2]) : 40U;
+            if (frame_ms == 0 || frame_ms > 2'000U) {
+                throw std::runtime_error("SEE frame milliseconds must be 1..2000");
+            }
+            const auto frame_path = resolve_bundle_path(path, parts[1]);
+            const auto frame = shisei::VisionSystem::load_ppm(frame_path);
+            const auto visual = brain.present_visual_frame(frame, frame_ms, false);
+            std::cout << "World: visual frame " << frame.width << 'x' << frame.height
+                      << " retinal_spikes=" << visual.spikes.size()
+                      << " active_afferents=" << visual.active_afferents.size()
+                      << " gaze=" << std::fixed << std::setprecision(3)
+                      << brain.vision().gaze_x() << ',' << brain.vision().gaze_y()
+                      << std::defaultfloat << '\n';
             drain_output(brain);
             continue;
         }
