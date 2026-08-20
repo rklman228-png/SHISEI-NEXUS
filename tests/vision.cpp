@@ -12,103 +12,78 @@
 #include <vector>
 
 namespace {
-
-shisei::RgbFrame make_scene() {
+shisei::RgbFrame make_scene(int shift = 0) {
     shisei::RgbFrame frame;
-    frame.width = 128;
-    frame.height = 96;
+    frame.width = 160; frame.height = 112;
     frame.pixels.resize(static_cast<std::size_t>(frame.width) * frame.height);
-
-    for (std::uint32_t y = 0; y < frame.height; ++y) {
-        for (std::uint32_t x = 0; x < frame.width; ++x) {
-            auto& p = frame.pixels[static_cast<std::size_t>(y) * frame.width + x];
-            if (x < frame.width / 2U) p = {220, 35, 30};
-            else p = {35, 205, 45};
-
-            const auto dx = static_cast<int>(x) - 64;
-            const auto dy = static_cast<int>(y) - 48;
-            if (dx * dx + dy * dy < 15 * 15) p = {30, 70, 235};
-        }
+    for (std::uint32_t y=0;y<frame.height;++y) for(std::uint32_t x=0;x<frame.width;++x) {
+        auto& p=frame.pixels[static_cast<std::size_t>(y)*frame.width+x];
+        p = x < frame.width/2U ? shisei::Rgb8{220,35,30} : shisei::Rgb8{35,205,45};
+        const int dx=static_cast<int>(x)-(72+shift), dy=static_cast<int>(y)-56;
+        if(dx*dx+dy*dy<16*16) p={30,70,235};
     }
     return frame;
 }
-
-float sum_plane(const std::vector<float>& values) {
-    return std::accumulate(values.begin(), values.end(), 0.0F);
+float sum_plane(const std::vector<float>& v){return std::accumulate(v.begin(),v.end(),0.0F);}
+std::size_t common_count(const std::vector<std::uint32_t>&a,const std::vector<std::uint32_t>&b){
+    std::size_t i=0,j=0,c=0; while(i<a.size()&&j<b.size()){if(a[i]==b[j]){++c;++i;++j;}else if(a[i]<b[j])++i;else ++j;} return c;
+}
 }
 
-std::size_t common_count(const std::vector<std::uint32_t>& a,
-                         const std::vector<std::uint32_t>& b) {
-    std::size_t i = 0, j = 0, common = 0;
-    while (i < a.size() && j < b.size()) {
-        if (a[i] == b[j]) { ++common; ++i; ++j; }
-        else if (a[i] < b[j]) ++i;
-        else ++j;
-    }
-    return common;
-}
-
-} // namespace
-
-int main() {
-    const auto scene = make_scene();
-
-    // Full 100k anatomy has 2048 non-text sensory cells. The retinal layout
-    // consumes 12x12 positions x 6 opponent channels x 2 eyes = 1728 cells,
-    // leaving a small legacy/general sensory strip below it.
-    shisei::VisionSystem vision(2048, 2048);
+int main(){
+    const auto scene=make_scene();
+    shisei::VisionSystem vision(2048,2048);
     assert(vision.enabled());
-    assert(vision.ganglion_side() == 12);
-    assert(vision.receptor_side() == 48);
-    assert(vision.sensory_count() == 1728);
-    assert(vision.sensory_begin() == 2368);
-    assert(vision.sensory_end() == 4096);
+    // 2048 already-lived non-text cells support 11x11 x 8 pathways x 2 eyes.
+    // The photoreceptor mosaic expands independently to 96x96 per eye.
+    assert(vision.ganglion_side()==11);
+    assert(vision.receptor_side()==96);
+    assert(vision.sensory_count()==1936);
+    assert(vision.sensory_begin()==2160);
+    assert(vision.sensory_end()==4096);
 
-    auto first = vision.process(scene, 40, true);
-    assert(!first.spikes.empty());
-    assert(!first.active_afferents.empty());
-    for (const auto n : first.active_afferents) {
-        assert(n >= vision.sensory_begin() && n < vision.sensory_end());
-    }
+    auto first=vision.process(scene,40,true);
+    assert(!first.spikes.empty()&&!first.active_afferents.empty());
+    for(const auto n:first.active_afferents) assert(n>=vision.sensory_begin()&&n<vision.sensory_end());
 
-    float rg = 0.0F, gr = 0.0F, by = 0.0F, yb = 0.0F, on = 0.0F, off = 0.0F;
-    for (std::uint8_t eye = 0; eye < 2; ++eye) {
-        on += sum_plane(first.debug.ganglion[eye][0]);
-        off += sum_plane(first.debug.ganglion[eye][1]);
-        rg += sum_plane(first.debug.ganglion[eye][2]);
-        gr += sum_plane(first.debug.ganglion[eye][3]);
-        by += sum_plane(first.debug.ganglion[eye][4]);
-        yb += sum_plane(first.debug.ganglion[eye][5]);
-    }
-    assert(on > 0.1F && off > 0.1F);
-    assert(rg > 0.1F && gr > 0.1F);
-    assert(by > 0.1F || yb > 0.1F);
+    std::array<float,8> sums{};
+    for(std::uint8_t eye=0;eye<2;++eye) for(std::uint8_t ch=0;ch<8;++ch)
+        sums[ch]+=sum_plane(first.debug.ganglion[eye][ch]);
+    assert(sums[0]>0.1F&&sums[1]>0.1F);
+    assert(sums[2]>0.1F&&sums[3]>0.1F);
+    assert(sums[4]>0.1F||sums[5]>0.1F);
 
-    // Changing gaze changes the retinal afferent population instead of handing
-    // the whole source image to the brain at uniform resolution.
-    const auto old_afferents = first.active_afferents;
-    vision.set_gaze(0.25F, 0.50F);
-    auto shifted = vision.process(scene, 40, false);
-    const auto common = common_count(old_afferents, shifted.active_afferents);
-    assert(common < std::min(old_afferents.size(), shifted.active_afferents.size()));
+    // A displaced object creates explicit transient/motion pathways.
+    auto moved=vision.process(make_scene(22),40,true);
+    float motion=sum_plane(moved.debug.ganglion[0][6])+sum_plane(moved.debug.ganglion[0][7])+
+                 sum_plane(moved.debug.ganglion[1][6])+sum_plane(moved.debug.ganglion[1][7]);
+    assert(motion>0.1F);
 
-    // The smoke brain gets a scaled 4x4 retina through the same code path. A
-    // visual frame must enter ordinary episodic/plastic dynamics without any
-    // object labels or classifier output.
-    auto cfg = shisei::BrainConfig::smoke();
-    shisei::Brain brain(cfg);
-    brain.initialize();
-    const auto before = brain.clock().now_ms();
-    const auto visual = brain.present_visual_frame(scene, 32, false);
-    assert(brain.clock().now_ms() >= before + 32U);
-    assert(brain.vision().ganglion_side() == 4);
-    assert(brain.vision().sensory_count() == 192);
+    // Active retinal population changes when the eye looks elsewhere.
+    const auto old_afferents=moved.active_afferents;
+    vision.set_gaze(0.22F,0.50F);
+    auto shifted=vision.process(scene,40,false);
+    assert(common_count(old_afferents,shifted.active_afferents)<std::min(old_afferents.size(),shifted.active_afferents.size()));
+
+    // Rods are strongly suppressed at the foveal center relative to the nearby
+    // peripheral mosaic, approximating the human rod-free foveola.
+    auto dbg=vision.process(scene,40,true);
+    const auto side=dbg.debug.receptor_width;
+    const auto center=static_cast<std::size_t>(side/2U)*side+side/2U;
+    const auto peripheral=static_cast<std::size_t>(side/2U)*side+(side*3U/4U);
+    assert(dbg.debug.rods[0][center] <= dbg.debug.rods[0][peripheral] + 1.0e-5F);
+
+    auto cfg=shisei::BrainConfig::smoke();
+    shisei::Brain brain(cfg); brain.initialize();
+    const auto before=brain.clock().now_ms();
+    const auto visual=brain.present_visual_frame(scene,32,false);
+    assert(brain.clock().now_ms()>=before+32U);
+    assert(brain.vision().ganglion_side()==4);
+    assert(brain.vision().receptor_side()==32);
+    assert(brain.vision().sensory_count()==256);
     assert(!visual.active_afferents.empty());
-    assert(brain.stats().episodic_memories >= 1);
+    assert(brain.stats().episodic_memories>=1);
 
-    std::cout << "ok: full_ganglion=" << vision.ganglion_side()
-              << " full_afferents=" << first.active_afferents.size()
-              << " smoke_afferents=" << visual.active_afferents.size()
-              << " opponent_rg=" << rg
-              << " opponent_gr=" << gr << '\n';
+    std::cout<<"ok: receptor="<<vision.receptor_side()<<" ganglion="<<vision.ganglion_side()
+             <<" optic_afferents="<<vision.sensory_count()<<" motion="<<motion<<'\n';
 }
