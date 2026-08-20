@@ -1,0 +1,54 @@
+name: Shisei Human Eye v4 Life Rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-v11-v4-readonly:
+    if: github.head_ref == 'human-eye-v4-48x48'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Freeze canonical life bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          sha256sum /tmp/shisei.chk | awk '{print $1}' > /tmp/before.sha
+      - name: Build v4 and regress
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+          cmake --build build --parallel 2 --target shisei_vision_v4 shisei_vision_v4_probe shisei_nursery
+          ./build/shisei_vision_v4
+      - name: Load real life read-only under v4
+        run: |
+          ./build/shisei_vision_v4_probe /tmp/shisei.chk | tee /tmp/probe.log
+          grep 'ganglion_side=48' /tmp/probe.log
+          grep 'optic_afferents=36864' /tmp/probe.log
+      - name: Disposable continuation and reload
+        shell: bash
+        run: |
+          set -euo pipefail
+          before=$(sed -n 's/^subjective_ms=\([0-9]*\).*/\1/p' /tmp/probe.log)
+          printf 'WAIT\t1\n' > /tmp/session.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/session.tsv | tee /tmp/continue.log
+          ./build/shisei_vision_v4_probe /tmp/shisei.chk | tee /tmp/reload.log
+          after=$(sed -n 's/^subjective_ms=\([0-9]*\).*/\1/p' /tmp/reload.log)
+          test "$after" -eq "$((before+1))"
+          test "$(stat -c%s /tmp/shisei.chk)" -lt 94371840
+      - name: Canonical branch was untouched
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/canonical-after.chk
+          sha256sum /tmp/canonical-after.chk | awk '{print $1}' > /tmp/after.sha
+          diff -u /tmp/before.sha /tmp/after.sha
