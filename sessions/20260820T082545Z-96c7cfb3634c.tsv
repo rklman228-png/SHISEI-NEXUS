@@ -1,0 +1,5 @@
+# Isolated concept probe B. The second stable entity appears with exactly the same novel context factors used for probe A. No caregiver presence, speech, requested response, correctness signal or reward is supplied.
+SENSE	0xC0BE0001	0x71000005	0x81000004
+WAIT	300
+WAIT	800
+SLEEP	1000
