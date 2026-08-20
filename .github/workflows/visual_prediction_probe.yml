@@ -1,0 +1,51 @@
+name: Shisei Visual Prediction Probe
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-life-visual-completion:
+    if: github.head_ref == 'visual-prediction-probe-v201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Freeze post-scene canonical life and exact archived frames
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          life_commit=22ca79059d2e9c6b2e95a9aea1ea992adceaad37
+          session_dir=sessions/20260820T185350Z-59ea46c73e60.assets/visual_inputs
+          git cat-file -e "${life_commit}^{commit}"
+          git show "${life_commit}:state/shisei.chk" > /tmp/shisei.chk
+          mkdir -p /tmp/visual
+          for file in first_00.ppm first_01.ppm first_02.ppm first_03.ppm first_04.ppm first_05.ppm first_blank.ppm; do
+            git show "${life_commit}:${session_dir}/${file}" > "/tmp/visual/${file}"
+          done
+          sha256sum /tmp/shisei.chk
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+
+      - name: Build diagnostic only
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_visual_prediction_probe
+
+      - name: Probe visual trajectory completion without saving
+        shell: bash
+        run: |
+          set -euo pipefail
+          before=$(sha256sum /tmp/shisei.chk | awk '{print $1}')
+          ./build/shisei_visual_prediction_probe /tmp/shisei.chk /tmp/visual | tee /tmp/visual-prediction.log
+          after=$(sha256sum /tmp/shisei.chk | awk '{print $1}')
+          test "$before" = "$after"
+          grep '^probe=movement' /tmp/visual-prediction.log
+          grep '^probe=return' /tmp/visual-prediction.log
+          grep '^control=novel' /tmp/visual-prediction.log
