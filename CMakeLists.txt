@@ -44,7 +44,7 @@ endif()
 
 if(SHISEI_BUILD_TESTS)
     enable_testing()
-    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4)
+    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4 early_visual_cortex)
         add_executable(shisei_${test_name} tests/${test_name}.cpp)
         target_link_libraries(shisei_${test_name} PRIVATE shisei_core)
         add_test(NAME shisei_${test_name} COMMAND shisei_${test_name})
