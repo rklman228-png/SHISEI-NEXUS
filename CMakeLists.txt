@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 1.10.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 2.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,13 +27,10 @@ endif()
 
 add_executable(shisei src/main.cpp)
 target_link_libraries(shisei PRIVATE shisei_core)
-
 add_executable(shisei_nursery src/nursery.cpp)
 target_link_libraries(shisei_nursery PRIVATE shisei_core)
-
 add_executable(shisei_motor_probe src/motor_probe.cpp)
 target_link_libraries(shisei_motor_probe PRIVATE shisei_core)
-
 add_executable(shisei_vision_probe src/vision_probe.cpp)
 target_link_libraries(shisei_vision_probe PRIVATE shisei_core)
 
@@ -43,44 +40,9 @@ endif()
 
 if(SHISEI_BUILD_TESTS)
     enable_testing()
-
-    add_executable(shisei_smoke tests/smoke.cpp)
-    target_link_libraries(shisei_smoke PRIVATE shisei_core)
-    add_test(NAME shisei_smoke COMMAND shisei_smoke)
-
-    add_executable(shisei_development tests/development.cpp)
-    target_link_libraries(shisei_development PRIVATE shisei_core)
-    add_test(NAME shisei_development COMMAND shisei_development)
-
-    add_executable(shisei_sensorimotor tests/sensorimotor.cpp)
-    target_link_libraries(shisei_sensorimotor PRIVATE shisei_core)
-    add_test(NAME shisei_sensorimotor COMMAND shisei_sensorimotor)
-
-    add_executable(shisei_sensorimotor_scale tests/sensorimotor_scale.cpp)
-    target_link_libraries(shisei_sensorimotor_scale PRIVATE shisei_core)
-    add_test(NAME shisei_sensorimotor_scale COMMAND shisei_sensorimotor_scale)
-
-    add_executable(shisei_motor_repertoire tests/motor_repertoire.cpp)
-    target_link_libraries(shisei_motor_repertoire PRIVATE shisei_core)
-    add_test(NAME shisei_motor_repertoire COMMAND shisei_motor_repertoire)
-
-    add_executable(shisei_episodic_binding tests/episodic_binding.cpp)
-    target_link_libraries(shisei_episodic_binding PRIVATE shisei_core)
-    add_test(NAME shisei_episodic_binding COMMAND shisei_episodic_binding)
-
-    add_executable(shisei_temporal_episode tests/temporal_episode.cpp)
-    target_link_libraries(shisei_temporal_episode PRIVATE shisei_core)
-    add_test(NAME shisei_temporal_episode COMMAND shisei_temporal_episode)
-
-    add_executable(shisei_interference_recall tests/interference_recall.cpp)
-    target_link_libraries(shisei_interference_recall PRIVATE shisei_core)
-    add_test(NAME shisei_interference_recall COMMAND shisei_interference_recall)
-
-    add_executable(shisei_vision tests/vision.cpp)
-    target_link_libraries(shisei_vision PRIVATE shisei_core)
-    add_test(NAME shisei_vision COMMAND shisei_vision)
-
-    add_executable(shisei_vision_state tests/vision_state.cpp)
-    target_link_libraries(shisei_vision_state PRIVATE shisei_core)
-    add_test(NAME shisei_vision_state COMMAND shisei_vision_state)
+    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state)
+        add_executable(shisei_${test_name} tests/${test_name}.cpp)
+        target_link_libraries(shisei_${test_name} PRIVATE shisei_core)
+        add_test(NAME shisei_${test_name} COMMAND shisei_${test_name})
+    endforeach()
 endif()
