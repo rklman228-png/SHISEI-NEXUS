@@ -35,10 +35,19 @@ jobs:
             cp -a visual_inputs /tmp/caregiver-bundle/visual_inputs
           fi
 
-          # Comments and blank lines are caregiver-side metadata only. They must
-          # never create a second subjective experience for an otherwise
-          # identical session. Visual bytes, however, are part of the experience
-          # identity: changing a single pixel produces a different hash.
+          # Binary source images may be stored as base64 chunks outside
+          # visual_inputs so staging commits cannot accidentally trigger a
+          # caregiver experience. A final session.tsv change activates them.
+          if compgen -G 'caregiver_staging/*.jpeg.b64.*' > /dev/null; then
+            mkdir -p /tmp/caregiver-bundle/visual_inputs
+            cat caregiver_staging/*.jpeg.b64.* | base64 -d > /tmp/caregiver-source.jpeg
+            test "$(sha256sum /tmp/caregiver-source.jpeg | awk '{print $1}')" = "8edc769cb9a5a404eff3f87083df2a033828769874dbeca84e77024af34168cd"
+            ffmpeg -hide_banner -loglevel error -y -i /tmp/caregiver-source.jpeg \
+              -vf scale=192:192:flags=lanczos -frames:v 1 \
+              /tmp/caregiver-bundle/visual_inputs/user_red_ball.ppm
+            test -s /tmp/caregiver-bundle/visual_inputs/user_red_ball.ppm
+          fi
+
           awk '
             { sub(/\r$/, "") }
             /^[[:space:]]*#/ { next }
