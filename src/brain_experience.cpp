@@ -6,7 +6,9 @@
 
 namespace shisei {
 
-void Brain::replay_episode(const Episode& episode, float amplitude) {
+void Brain::replay_episode(const Episode& episode,
+                           float amplitude,
+                           std::uint16_t start_offset_ms) {
     if (episode.engram.empty() && episode.trace.empty()) return;
 
     // Legacy episodes did not preserve within-scene time. Keep their old weak
@@ -20,24 +22,29 @@ void Brain::replay_episode(const Episode& episode, float amplitude) {
     }
 
     // A remembered scene is a trajectory, not a bag of simultaneously active
-    // cells. Reconstruct its own first-spike order, compressing long scenes to
-    // at most 96 subjective ms so recollection remains faster than living the
-    // event while preserving relative timing.
+    // cells. When retrieval matched a later sensory phase, continue from that
+    // lived point instead of replaying the already-observed prefix again.
     const auto max_offset = static_cast<std::uint32_t>(episode.trace.back().offset_ms);
+    const auto start = std::min<std::uint32_t>(start_offset_ms, max_offset);
+    const auto remaining = max_offset - start;
     const auto playback_span = std::max<std::uint32_t>(
-        1U, std::min<std::uint32_t>(96U, max_offset == 0 ? 1U : max_offset));
+        1U, std::min<std::uint32_t>(96U, remaining == 0 ? 1U : remaining));
     const float branch_amplitude = std::max(1.30F, amplitude * 0.50F);
     const auto branch_count = std::min<std::uint16_t>(4U, cfg_.dendrites_per_neuron);
 
     std::size_t cursor = 0;
+    while (cursor < episode.trace.size() && episode.trace[cursor].offset_ms < start) ++cursor;
+    if (cursor >= episode.trace.size()) return;
+
     for (std::uint32_t playback_ms = 0; playback_ms <= playback_span; ++playback_ms) {
         while (cursor < episode.trace.size()) {
             const auto& point = episode.trace[cursor];
-            const auto mapped = max_offset > playback_span
+            const auto relative = static_cast<std::uint32_t>(point.offset_ms) - start;
+            const auto mapped = remaining > playback_span
                 ? static_cast<std::uint32_t>(
-                    (static_cast<std::uint64_t>(point.offset_ms) * playback_span) /
-                    std::max<std::uint32_t>(1U, max_offset))
-                : static_cast<std::uint32_t>(point.offset_ms);
+                    (static_cast<std::uint64_t>(relative) * playback_span) /
+                    std::max<std::uint32_t>(1U, remaining))
+                : relative;
             if (mapped > playback_ms) break;
 
             if (point.neuron < cfg_.neurons) {
@@ -82,7 +89,7 @@ void Brain::present_text(std::string_view utf8, std::uint32_t frame_ms) {
 
     const auto recalled = memory_.recall(clock_.now_ms(), cue);
     if (recalled.episode) {
-        replay_episode(*recalled.episode, 3.0F);
+        replay_episode(*recalled.episode, 3.0F, recalled.matched_offset_ms);
         think(8);
     }
 
@@ -106,7 +113,7 @@ void Brain::present_sensory_pattern(std::span<const std::uint32_t> sensory_neuro
 
     const auto recalled = memory_.recall(clock_.now_ms(), cue);
     if (recalled.episode) {
-        replay_episode(*recalled.episode, 3.0F);
+        replay_episode(*recalled.episode, 3.0F, recalled.matched_offset_ms);
         think(8);
     }
 
