@@ -35,6 +35,7 @@ int main() {
     const auto context_2 = range(201, 16);
     const auto context_3 = range(301, 16);
     const auto novel_context = range(401, 16);
+    const auto later_context = range(501, 16);
     const auto outcome_a = range(1001, 32);
     const auto outcome_b = range(2001, 32);
 
@@ -88,6 +89,18 @@ int main() {
         contains(recalled_b.episode->engram, 1001)) {
         std::cerr << "shared recent context overrode repeated diagnostic evidence\n";
         return 4;
+    }
+
+    // A conflicting lived episode is not deleted or rewritten. It remains in
+    // autobiography, but one newer outlier must not replace the more coherent
+    // continuation established by several prior experiences of the same cue.
+    memory.record(8'000, merge(identity_b, novel_context), outcome_a, 0.8F);
+    const auto after_conflict = memory.recall(8'100, merge(identity_b, later_context));
+    if (!after_conflict.episode ||
+        !contains(after_conflict.episode->engram, 2001) ||
+        contains(after_conflict.episode->engram, 1001)) {
+        std::cerr << "newer conflicting episode displaced coherent repeated continuation\n";
+        return 5;
     }
 
     std::cout << "interference-aware episodic recall PASS\n";
