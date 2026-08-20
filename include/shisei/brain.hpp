@@ -7,6 +7,7 @@
 #include "shisei/subjective_clock.hpp"
 #include "shisei/text_codec.hpp"
 #include "shisei/tiering.hpp"
+#include "shisei/vision.hpp"
 
 #include <array>
 #include <cstdint>
@@ -54,6 +55,10 @@ public:
     void present_sensory_pattern(std::span<const std::uint32_t> sensory_neurons,
                                  float amplitude = 20.0F,
                                  std::uint32_t settle_ms = 5);
+    VisionResult present_visual_frame(const RgbFrame& frame,
+                                      std::uint32_t frame_ms = 40,
+                                      bool collect_debug = false);
+    void set_gaze(float x, float y) noexcept { vision_.set_gaze(x, y); }
 
     void think(std::uint32_t subjective_ms);
     void sleep(std::uint32_t subjective_ms);
@@ -69,6 +74,10 @@ public:
     [[nodiscard]] const Network& network() const noexcept { return network_; }
     [[nodiscard]] const SubjectiveClock& clock() const noexcept { return clock_; }
     [[nodiscard]] const MemorySystem& memory() const noexcept { return memory_; }
+    [[nodiscard]] const VisionSystem& vision() const noexcept { return vision_; }
+    [[nodiscard]] std::uint32_t vision_sensory_begin() const noexcept {
+        return vision_.sensory_begin();
+    }
     [[nodiscard]] const MotorWindowTelemetry& motor_telemetry() const noexcept {
         return motor_telemetry_;
     }
@@ -123,6 +132,7 @@ private:
     SubjectiveClock clock_;
     EventQueue queue_;
     TextCodec text_;
+    VisionSystem vision_;
     TierManager tiers_;
     MemorySystem memory_;
     XorShift64 maintenance_rng_;
