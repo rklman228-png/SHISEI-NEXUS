@@ -1,0 +1,58 @@
+name: Shisei Human Eye v2 Life Rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-v11-retina-expansion:
+    if: github.head_ref == 'visual-caregiver-v110'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Freeze current canonical life copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+          sha256sum /tmp/shisei.chk
+
+      - name: Build Human Eye v2 engine
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_nursery shisei_vision_probe
+
+      - name: Expand only the disposable retinal state
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'WAIT\t1\n' > /tmp/migrate.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/migrate.tsv | tee /tmp/migrate.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+          bytes=$(stat -c%s /tmp/shisei.chk)
+          echo "expanded_checkpoint_bytes=$bytes"
+          test "$bytes" -lt 94371840
+          grep '^subjective_ms=' /tmp/migrate.log
+
+      - name: Reload expanded eye state
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'WAIT\t1\n' > /tmp/reload.tsv
+          ./build/shisei_nursery --session /tmp/shisei.chk /tmp/reload.tsv | tee /tmp/reload.log
+          test "$(head -c 8 /tmp/shisei.chk)" = "SHISEI11"
+          grep '^subjective_ms=' /tmp/reload.log
+
+      - name: Render v2 optic chain
+        run: |
+          ./build/shisei_vision_probe /tmp/human-eye-v2
+          grep 'receptor_side=96' <(./build/shisei_vision_probe /tmp/human-eye-v2-second)
