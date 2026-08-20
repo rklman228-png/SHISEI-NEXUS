@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: human-eye-v4-life-readonly
+  cancel-in-progress: true
+
 jobs:
   canonical-v11-v4-readonly:
     if: github.head_ref == 'human-eye-v4-48x48'
@@ -20,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
           git show origin/life:state/shisei.chk > /tmp/shisei.chk
           sha256sum /tmp/shisei.chk | awk '{print $1}' > /tmp/before.sha
       - name: Build v4 and regress
@@ -48,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
           git show origin/life:state/shisei.chk > /tmp/canonical-after.chk
           sha256sum /tmp/canonical-after.chk | awk '{print $1}' > /tmp/after.sha
           diff -u /tmp/before.sha /tmp/after.sha
