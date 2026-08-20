@@ -121,6 +121,44 @@ void Brain::present_sensory_pattern(std::span<const std::uint32_t> sensory_neuro
     recording_experience_ = false;
 }
 
+VisionResult Brain::present_visual_frame(const RgbFrame& frame,
+                                         std::uint32_t frame_ms,
+                                         bool collect_debug) {
+    const auto sensory_end = std::min(cfg_.sensory_neurons, cfg_.neurons);
+    const auto text_end = std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons});
+    if (!vision_.enabled() || vision_.sensory_end() > sensory_end ||
+        vision_.sensory_begin() < text_end) {
+        vision_.configure(text_end, sensory_end > text_end ? sensory_end - text_end : 0U);
+    }
+
+    frame_ms = std::max<std::uint32_t>(1U, frame_ms);
+    auto result = vision_.process(frame, frame_ms, collect_debug);
+    begin_experience();
+
+    std::size_t cursor = 0;
+    for (std::uint32_t t = 0; t < frame_ms; ++t) {
+        while (cursor < result.spikes.size() && result.spikes[cursor].offset_ms == t) {
+            const auto& spike = result.spikes[cursor++];
+            // The retina communicates only via its ganglion-like afferents.
+            // Higher response changes spike count/latency inside VisionSystem;
+            // this amplitude only makes an arriving retinal spike a reliable
+            // synaptic event at the sensory border of the brain.
+            stimulate(spike.sensory_neuron, 16.0F + 5.0F * spike.response);
+        }
+        tick();
+    }
+
+    const auto recalled = memory_.recall(clock_.now_ms(), result.active_afferents);
+    if (recalled.episode) {
+        replay_episode(*recalled.episode, 3.0F, recalled.matched_offset_ms);
+        think(8);
+    }
+
+    remember_experience(result.active_afferents);
+    recording_experience_ = false;
+    return result;
+}
+
 void Brain::sleep_maintenance() {
     auto& edges = network_.edges_mut();
     if (edges.empty()) return;
