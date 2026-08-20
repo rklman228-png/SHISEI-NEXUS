@@ -136,6 +136,7 @@ void Brain::maybe_motor_explore() {
     if ((maintenance_rng_.next() % 1000ULL) >= cfg_.motor_exploration_permille) return;
 
     const auto now = clock_.now_ms();
+    if (now < next_motor_exploration_ms_) return;
     std::uint32_t chosen = static_cast<std::uint32_t>(maintenance_rng_.next() & 0xFFULL);
     auto earliest_ready = motor_channel_command_until_ms_[chosen];
 
@@ -162,11 +163,22 @@ void Brain::maybe_motor_explore() {
     const auto [first, last] = motor_channel(byte);
     if (first >= last) return;
 
-    // Babbling is an action, not a desired symbol. A spontaneously selected
-    // actuator population is excited and only its actual neural activity may
-    // produce an output and therefore a learned reafferent inverse model.
-    for (auto n = first; n < last; ++n) stimulate(n, 22.0F);
+    // Babbling is an action, not a desired symbol. Recruit several dendritic
+    // branches of the chosen actuator ensemble so an exploration is a real
+    // motor event rather than a subthreshold bookkeeping counter. No byte is
+    // privileged; every actuator population gets the same innate motor drive.
+    const auto exploration_branches = std::min<std::uint16_t>(3U, cfg_.dendrites_per_neuron);
+    for (auto n = first; n < last; ++n) {
+        const auto base = static_cast<std::size_t>(n) * cfg_.dendrites_per_neuron;
+        for (std::uint16_t k = 0; k < exploration_branches; ++k) {
+            const auto branch = static_cast<std::uint16_t>(
+                (n + static_cast<std::uint32_t>(k) * 7U) % cfg_.dendrites_per_neuron);
+            dendrite_v_[base + branch] += 1.35F;
+        }
+        activate(n);
+    }
     motor_channel_command_until_ms_[chosen] = now + kMotorNoveltyCooldownMs;
+    next_motor_exploration_ms_ = now + 18U;
     ++stats_.motor_explorations;
 }
 

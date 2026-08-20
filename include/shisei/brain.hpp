@@ -66,7 +66,7 @@ struct EarlyVisionTelemetry {
     std::vector<std::uint32_t> complex_cells;
     std::vector<std::uint32_t> disparity_cells;
     std::array<std::uint32_t, 4> orientation_spikes{};
-    std::array<std::uint32_t, 5> disparity_spikes{};
+    std::array<std::uint32_t, 9> disparity_spikes{};
 };
 
 class Brain {
@@ -188,6 +188,7 @@ private:
     VisionSystem vision_;
     VisionSystem legacy_vision_;
     std::vector<std::uint32_t> visual_last_afferent_ms_;
+    std::vector<float> visual_last_afferent_response_;
     EarlyVisionTelemetry early_vision_telemetry_{};
     TierManager tiers_;
     MemorySystem memory_;
@@ -230,6 +231,7 @@ private:
     std::string motor_output_;
     std::uint64_t next_motor_decode_ms_ = 0;
     std::uint64_t motor_suppress_until_ms_ = 0;
+    std::uint64_t next_motor_exploration_ms_ = 0;
     std::uint64_t last_motor_emit_ms_ = 0;
     std::uint8_t last_motor_byte_ = 0;
     bool have_last_motor_byte_ = false;

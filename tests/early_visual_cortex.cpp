@@ -39,6 +39,7 @@ double jaccard(std::vector<uint32_t> a,std::vector<uint32_t> b){a=unique(std::mo
 int main(){
     shisei::Brain h(cfg()); h.initialize(); h.present_visual_frame(line(false),70,false); auto ht=h.early_vision_telemetry();
     shisei::Brain v(cfg()); v.initialize(); v.present_visual_frame(line(true),70,false); auto vt=v.early_vision_telemetry();
+    std::cerr<<"orientation_raw h=["<<ht.orientation_spikes[0]<<","<<ht.orientation_spikes[1]<<","<<ht.orientation_spikes[2]<<","<<ht.orientation_spikes[3]<<"] v=["<<vt.orientation_spikes[0]<<","<<vt.orientation_spikes[1]<<","<<vt.orientation_spikes[2]<<","<<vt.orientation_spikes[3]<<"] simple="<<ht.simple_cells.size()<<"/"<<vt.simple_cells.size()<<" complex="<<ht.complex_cells.size()<<"/"<<vt.complex_cells.size()<<std::endl;
     assert(!ht.simple_cells.empty() && !vt.simple_cells.empty());
     assert(!ht.complex_cells.empty() && !vt.complex_cells.empty());
     // 0=horizontal, 2=vertical: low-level cortical preference follows geometry.
@@ -57,9 +58,10 @@ int main(){
 
     shisei::Brain stereo0(cfg()); stereo0.initialize(); auto s=line(true); stereo0.present_visual_stereo_frame(s,s,80,false); auto st0=stereo0.early_vision_telemetry();
     shisei::Brain stereo1(cfg()); stereo1.initialize(); stereo1.present_visual_stereo_frame(line(true,-4),line(true,4),80,false); auto st1=stereo1.early_vision_telemetry();
-    const auto off0=st0.disparity_spikes[0]+st0.disparity_spikes[1]+st0.disparity_spikes[3]+st0.disparity_spikes[4];
-    const auto off1=st1.disparity_spikes[0]+st1.disparity_spikes[1]+st1.disparity_spikes[3]+st1.disparity_spikes[4];
-    assert(st0.disparity_spikes[2] > 0);
+    uint32_t off0=0,off1=0;
+    for(size_t i=0;i<9;++i){if(i!=4){off0+=st0.disparity_spikes[i];off1+=st1.disparity_spikes[i];}}
+    assert(st0.disparity_spikes[4] > 0);
+    assert(st0.disparity_spikes[4] > off0);
     assert(off1 > off0);
 
     std::cout<<"early_visual_cortex ok horizontal="<<ht.orientation_spikes[0]<<"/"<<ht.orientation_spikes[2]
