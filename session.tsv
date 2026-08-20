@@ -1,17 +1,12 @@
-# Second canonical visual-only scene. The same light pattern returns in reverse motion, disappears briefly, then reappears. No speech or synthetic labels.
-# scheduler retrigger metadata only; excluded from semantic experience hash
-SEE	visual_inputs/first_05.ppm	80
-WAIT	120
-SEE	visual_inputs/first_04.ppm	80
-WAIT	120
-SEE	visual_inputs/first_blank.ppm	80
-WAIT	220
-SEE	visual_inputs/first_03.ppm	80
-WAIT	120
-SEE	visual_inputs/first_02.ppm	80
-WAIT	120
-SEE	visual_inputs/first_01.ppm	80
-WAIT	120
-SEE	visual_inputs/first_00.ppm	80
+# First canonical Human Eye v2 physiology scene. Neutral light -> near-darkness -> neutral light. No words, labels, requested response, reward or correction.
+SEE	visual_inputs/first_blank.ppm	100
+WAIT	450
+SEE	visual_inputs/dark_00.ppm	100
+WAIT	1400
+SEE	visual_inputs/dark_00.ppm	100
+WAIT	1200
+SEE	visual_inputs/first_blank.ppm	100
+WAIT	550
+SEE	visual_inputs/first_blank.ppm	100
 WAIT	800
-SLEEP	5000
+SLEEP	4500
