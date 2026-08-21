@@ -378,3 +378,11 @@
 - checkpoint SHA-256: f168e8dcf56003a738e9dda1a5c3998e1cf401c95ab3801afaa4668fc8cbc0cc
 - neural stats: subjective_ms=1268515 spikes=74032 syn_events=74032000 memories=82 associations=180713 dirty_synapses=205641 babbles=1010 replays=8475
 - interaction was chosen externally by the caregiver after observing prior behavior; comments and blank lines were excluded from session identity, while exact visual asset bytes, sensory events, speech and subjective time were archived as lived input
+
+## Developmental growth — 2026-08-21
+- Existing lived core preserved: neuron IDs 0..99999 and the original 100M-synapse prefix were not renumbered or regenerated.
+- Brain expanded from 100000 to 200000 neurons and from 100M to 200M synapses by append-only developmental growth.
+- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.
+- Checkpoint migrated to SHISEI12 with deterministic growth lineage.
+- Pre-growth checkpoint SHA-256: f168e8dcf56003a738e9dda1a5c3998e1cf401c95ab3801afaa4668fc8cbc0cc
+- Post-growth checkpoint SHA-256: 044d5c39814c3438e4289ce6a4f42e6553fc79c990c684dcebb1f543f0ff4ff5
