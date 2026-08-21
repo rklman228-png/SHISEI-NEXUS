@@ -1,6 +1,6 @@
 # Visual Detail Cortex v2 validation
 
-source_parent=0c0811ac8be57332d0111cefb6a9b72c27965f29
+source_parent=b38434585aaf6e6708678eade7ae0476b1a410ff
 
 test_rc=8
 ```
@@ -9,13 +9,13 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  1: shisei_smoke
  1/13 Test  #1: shisei_smoke .....................   Passed    0.02 sec
       Start  2: shisei_development
- 2/13 Test  #2: shisei_development ...............   Passed    0.54 sec
+ 2/13 Test  #2: shisei_development ...............   Passed    0.60 sec
       Start  3: shisei_sensorimotor
  3/13 Test  #3: shisei_sensorimotor ..............   Passed    0.01 sec
       Start  4: shisei_sensorimotor_scale
  4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.04 sec
       Start  5: shisei_motor_repertoire
- 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.50 sec
+ 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.51 sec
       Start  6: shisei_episodic_binding
  6/13 Test  #6: shisei_episodic_binding ..........   Passed    0.00 sec
       Start  7: shisei_temporal_episode
@@ -23,23 +23,23 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  8: shisei_interference_recall
  8/13 Test  #8: shisei_interference_recall .......   Passed    0.00 sec
       Start  9: shisei_vision
- 9/13 Test  #9: shisei_vision ....................   Passed    0.28 sec
+ 9/13 Test  #9: shisei_vision ....................   Passed    0.29 sec
       Start 10: shisei_vision_state
 10/13 Test #10: shisei_vision_state ..............   Passed    0.04 sec
       Start 11: shisei_vision_v4
-11/13 Test #11: shisei_vision_v4 .................   Passed    0.30 sec
+11/13 Test #11: shisei_vision_v4 .................   Passed    0.29 sec
       Start 12: shisei_early_visual_cortex
-12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.40 sec
+12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.03 sec
       Start 13: shisei_visual_detail_v2
-13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  17.38 sec
-face_prediction same_error=1672.54 twin_error=1706.8 same_fine=1281.48 twin_fine=1312.34 same_mismatch=206 twin_mismatch=198
-diff_prediction control_cells=120 control_clusters=17 control_energy=1065.92 control_fine=802.407 changed_cells=151 changed_clusters=12 changed_energy=1191.33 changed_fine=896.844 spikes=87
+13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  18.15 sec
+face_prediction same_error=2820.54 twin_error=2901.26 same_fine=2206.92 twin_fine=2274.99 same_mismatch=397 twin_mismatch=371
+diff_prediction control_cells=196 control_clusters=21 control_energy=1448.98 control_fine=1107.31 changed_cells=221 changed_clusters=12 changed_energy=1781.86 changed_fine=1350.64 spikes=131
 shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:102: int main(): Assertion `twin_fine > same_fine*1.10F + 1.0F' failed.
 
 
 92% tests passed, 1 tests failed out of 13
 
-Total Test time (real) =  20.61 sec
+Total Test time (real) =  21.07 sec
 
 The following tests FAILED:
 	 13 - shisei_visual_detail_v2 (Subprocess aborted)
@@ -115,14 +115,14 @@ Errors while running CTest
 -- Check for working CXX compiler: /usr/bin/c++ - skipped
 -- Detecting CXX compile features
 -- Detecting CXX compile features - done
--- Configuring done (1.8s)
+-- Configuring done (2.1s)
 -- Generating done (0.1s)
 -- Build files have been written to: /home/runner/work/qwenfor/qwenfor/build-vd2
 ```
 
 ## Fine-detail benchmark
-face_prediction same_error=1672.54 twin_error=1706.8 same_fine=1281.48 twin_fine=1312.34 same_mismatch=206 twin_mismatch=198
-diff_prediction control_cells=120 control_clusters=17 control_energy=1065.92 control_fine=802.407 changed_cells=151 changed_clusters=12 changed_energy=1191.33 changed_fine=896.844 spikes=87
+face_prediction same_error=2820.54 twin_error=2901.26 same_fine=2206.92 twin_fine=2274.99 same_mismatch=397 twin_mismatch=371
+diff_prediction control_cells=196 control_clusters=21 control_energy=1448.98 control_fine=1107.31 changed_cells=221 changed_clusters=12 changed_energy=1781.86 changed_fine=1350.64 spikes=131
 shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:102: int main(): Assertion `twin_fine > same_fine*1.10F + 1.0F' failed.
 
 final_rc=8
