@@ -6,6 +6,8 @@
 #include <iostream>
 #include <vector>
 
+// This test intentionally runs on already-materialized source too: growth must
+// be deterministic without relying on the staging patch script.
 int main(){
     auto cfg=shisei::BrainConfig::smoke(); cfg.motor_exploration_permille=0;
     shisei::Brain b(cfg); b.initialize();
