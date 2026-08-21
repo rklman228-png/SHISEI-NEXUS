@@ -86,6 +86,7 @@ ScanResult scan(const shisei::RgbFrame& frame,
     shisei::Brain b(cfg());
     b.initialize();
     b.grow_to(250'000U);
+    b.grow_to(253'072U);
     assert(b.visual_detail_cortex_enabled());
     assert(b.motor_begin_id() == 95'904U);
 
@@ -95,8 +96,8 @@ ScanResult scan(const shisei::RgbFrame& frame,
     }
     const auto& t = b.early_vision_telemetry();
     assert(t.scan_fixations >= 5U);
-    assert(t.scan_cue_cells.size() > 80U && t.scan_cue_cells.size() <= 192U);
-    for (const auto n : t.scan_cue_cells) assert(n >= 155'296U && n < 229'024U);
+    assert(t.scan_cue_cells.size() == 192U);
+    for (const auto n : t.scan_cue_cells) assert(n >= 250'000U && n < 253'072U);
     assert(!b.memory().episodes().empty());
     const auto& e = b.memory().episodes().back();
     assert(!e.cue.empty());
@@ -152,6 +153,7 @@ int main() {
     shisei::Brain reset(cfg());
     reset.initialize();
     reset.grow_to(250'000U);
+    reset.grow_to(253'072U);
     reset.set_gaze(0.36F, 0.40F);
     reset.present_visual_frame(base, 52U, false);
     reset.set_gaze(0.64F, 0.40F);
