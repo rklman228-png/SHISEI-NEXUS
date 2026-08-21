@@ -123,6 +123,13 @@ void Brain::configure_visual_detail_cortex() {
         visual_world_prediction_trend_.clear();
         visual_world_error_baseline_.clear();
         visual_world_prediction_observations_.clear();
+        visual_scan_trace_.clear();
+        visual_scan_observations_.clear();
+        visual_scan_last_fixation_ms_ = 0;
+        visual_scan_last_gaze_x_ = 0.5F;
+        visual_scan_last_gaze_y_ = 0.5F;
+        visual_scan_fixations_ = 0;
+        visual_scan_valid_ = false;
         visual_world_prediction_valid_ = false;
         return;
     }
@@ -136,6 +143,13 @@ void Brain::configure_visual_detail_cortex() {
     visual_world_prediction_trend_.assign(kWorldFeatureCells, 0.0F);
     visual_world_error_baseline_.assign(kWorldPlane, 0.0F);
     visual_world_prediction_observations_.assign(kWorldFeatureCells, 0U);
+    visual_scan_trace_.assign(kWorldFeatureCells, 0.0F);
+    visual_scan_observations_.assign(kWorldFeatureCells, 0U);
+    visual_scan_last_fixation_ms_ = 0;
+    visual_scan_last_gaze_x_ = vision_.gaze_x();
+    visual_scan_last_gaze_y_ = vision_.gaze_y();
+    visual_scan_fixations_ = 0;
+    visual_scan_valid_ = false;
     visual_world_prediction_valid_ = false;
 }
 
@@ -296,6 +310,91 @@ bool Brain::finalize_visual_detail_frame() {
 
     const auto world0 = world_begin(growth_base_neurons_);
     const auto error0 = error_begin(growth_base_neurons_);
+
+    // Active Vision v1: retain a short gaze-stable feature trace across nearby
+    // fixations. The same world coordinates are used regardless of eye pose, so
+    // a foveal sample acquired after a saccade can complement an earlier one.
+    // A long gap or a large discontinuous gaze jump starts a new scan.
+    const auto scan_now = clock_.now_ms();
+    const auto scan_gap = visual_scan_valid_ && scan_now >= visual_scan_last_fixation_ms_
+        ? scan_now - visual_scan_last_fixation_ms_ : 0ULL;
+    const float scan_dx = vision_.gaze_x() - visual_scan_last_gaze_x_;
+    const float scan_dy = vision_.gaze_y() - visual_scan_last_gaze_y_;
+    const float scan_gaze_jump = std::sqrt(scan_dx * scan_dx + scan_dy * scan_dy);
+    // Saccade amplitude is not a scene boundary. A large eye movement can still
+    // inspect another part of the same world; temporal discontinuity ends the
+    // current scan instead.
+    const bool continue_scan = visual_scan_valid_ && scan_gap <= 320ULL &&
+        visual_scan_trace_.size() == kWorldFeatureCells &&
+        visual_scan_observations_.size() == kWorldFeatureCells;
+
+    if (!continue_scan) {
+        visual_scan_trace_.assign(kWorldFeatureCells, 0.0F);
+        visual_scan_observations_.assign(kWorldFeatureCells, 0U);
+        visual_scan_fixations_ = 1U;
+    } else {
+        const float retention = std::exp(-static_cast<float>(scan_gap) / 900.0F);
+        for (auto& v : visual_scan_trace_) v *= retention;
+        if (scan_gaze_jump > 0.008F &&
+            visual_scan_fixations_ != std::numeric_limits<std::uint32_t>::max()) {
+            ++visual_scan_fixations_;
+        }
+        if (visual_scan_fixations_ == 0U) visual_scan_fixations_ = 1U;
+    }
+
+    for (std::uint32_t ch = 0; ch < kDetailChannels; ++ch) {
+        const auto off = static_cast<std::size_t>(ch) * kWorldPlane;
+        for (std::uint32_t q = 0; q < kWorldPlane; ++q) {
+            if (coverage[q] < 0.025F) continue;
+            const auto idx = off + q;
+            const float sample = std::abs(visual_world_current_[idx]);
+            if (sample <= 0.10F) continue;
+            visual_scan_trace_[idx] = std::max(visual_scan_trace_[idx], sample);
+            auto& observations = visual_scan_observations_[idx];
+            if (observations != std::numeric_limits<std::uint16_t>::max()) ++observations;
+        }
+    }
+
+    visual_scan_last_fixation_ms_ = scan_now;
+    visual_scan_last_gaze_x_ = vision_.gaze_x();
+    visual_scan_last_gaze_y_ = vision_.gaze_y();
+    visual_scan_valid_ = true;
+    early_vision_telemetry_.scan_fixations = visual_scan_fixations_;
+    early_vision_telemetry_.scan_retained_energy = 0.0F;
+    early_vision_telemetry_.scan_cue_cells.clear();
+    early_vision_telemetry_.scan_cue_cells.reserve(192U);
+
+    // Episodic memory can currently retain 192 cue cells. Balance that finite
+    // bandwidth across retinal pathways instead of letting luminance alone win:
+    // 28 samples from each static pathway and 12 from each motion pathway.
+    for (std::uint32_t ch = 0; ch < kDetailChannels; ++ch) {
+        const std::uint32_t budget = ch < 6U ? 28U : 12U;
+        const auto off = static_cast<std::size_t>(ch) * kWorldPlane;
+        std::vector<std::pair<float, std::uint32_t>> candidates;
+        candidates.reserve(kWorldPlane);
+        for (std::uint32_t q = 0; q < kWorldPlane; ++q) {
+            const auto idx = off + q;
+            const float v = visual_scan_trace_[idx];
+            if (v <= 0.16F) continue;
+            const float seen = static_cast<float>(std::min<std::uint16_t>(8U, visual_scan_observations_[idx]));
+            const float score = v * (1.0F + 0.025F * seen);
+            candidates.emplace_back(score, q);
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+            if (std::abs(a.first - b.first) > 1.0e-6F) return a.first > b.first;
+            return a.second < b.second;
+        });
+        const auto take = std::min<std::size_t>(budget, candidates.size());
+        for (std::size_t i = 0; i < take; ++i) {
+            const auto q = candidates[i].second;
+            early_vision_telemetry_.scan_cue_cells.push_back(
+                world0 + static_cast<std::uint32_t>(off + q));
+            early_vision_telemetry_.scan_retained_energy += candidates[i].first;
+        }
+    }
+    std::sort(early_vision_telemetry_.scan_cue_cells.begin(),
+              early_vision_telemetry_.scan_cue_cells.end());
+
     std::vector<float> position_error(kWorldPlane, 0.0F);
     std::vector<float> position_fine_error(kWorldPlane, 0.0F);
     bool had_prediction = false;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ShiseiBrain VERSION 2.1.0 LANGUAGES CXX)
+project(ShiseiBrain VERSION 2.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,7 +49,7 @@ endif()
 
 if(SHISEI_BUILD_TESTS)
     enable_testing()
-    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4 early_visual_cortex developmental_growth visual_detail_v3)
+    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4 early_visual_cortex developmental_growth visual_detail_v3 active_vision)
         add_executable(shisei_${test_name} tests/${test_name}.cpp)
         target_link_libraries(shisei_${test_name} PRIVATE shisei_core)
         # Regression tests intentionally use assert(). Release builds define

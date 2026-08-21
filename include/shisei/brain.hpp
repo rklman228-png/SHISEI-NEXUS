@@ -88,6 +88,15 @@ struct EarlyVisionTelemetry {
     std::vector<float> prediction_error_field;
     std::vector<float> fine_prediction_error_field;
     std::vector<float> prediction_innovation_field;
+
+    // Gaze-stable multi-fixation working trace. These are ordinary world-feature
+    // neuron IDs selected from what the retina/cortex actually activated; no
+    // object, face, identity or landmark label is stored here.
+    std::vector<std::uint32_t> scan_cue_cells;
+    std::uint32_t scan_fixations = 0;
+    float scan_retained_energy = 0.0F;
+    bool visual_recall_hit = false;
+    float visual_recall_similarity = 0.0F;
 };
 
 class Brain {
@@ -251,6 +260,19 @@ private:
     std::vector<float> visual_world_error_baseline_;
     std::vector<std::uint16_t> visual_world_prediction_observations_;
     bool visual_world_prediction_valid_ = false;
+
+
+    // Short-lived visual working memory across saccades. This state is
+    // intentionally transient: autobiographical persistence lives in the
+    // ordinary episodic memory/synapses, while a current scan is rebuilt from
+    // fresh retinal input after reload.
+    std::vector<float> visual_scan_trace_;
+    std::vector<std::uint16_t> visual_scan_observations_;
+    std::uint64_t visual_scan_last_fixation_ms_ = 0;
+    float visual_scan_last_gaze_x_ = 0.5F;
+    float visual_scan_last_gaze_y_ = 0.5F;
+    std::uint32_t visual_scan_fixations_ = 0;
+    bool visual_scan_valid_ = false;
 
     EarlyVisionTelemetry early_vision_telemetry_{};
     TierManager tiers_;
