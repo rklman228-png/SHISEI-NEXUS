@@ -24,6 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 .github/scripts/fix_visual_detail_cortex_v3_stage_round1.py
           if ! test -f src/visual_detail_cortex.cpp; then
             python3 .github/scripts/apply_visual_detail_cortex_v3.py
           fi
