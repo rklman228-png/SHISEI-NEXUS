@@ -333,8 +333,10 @@ bool Brain::finalize_visual_detail_frame() {
         visual_scan_observations_.assign(kWorldFeatureCells, 0U);
         visual_scan_fixations_ = 1U;
     } else {
-        const float retention = std::exp(-static_cast<float>(scan_gap) / 900.0F);
-        for (auto& v : visual_scan_trace_) v *= retention;
+        // A scan is a set of complementary fixations on one continuing scene.
+        // Do not privilege whichever patch happened to be inspected last: the
+        // max-pooled world trace is commutative across fixation order and is
+        // cleared only when the temporal scan boundary is crossed.
         if (scan_gaze_jump > 0.008F &&
             visual_scan_fixations_ != std::numeric_limits<std::uint32_t>::max()) {
             ++visual_scan_fixations_;
@@ -376,8 +378,11 @@ bool Brain::finalize_visual_detail_frame() {
             const auto idx = off + q;
             const float v = visual_scan_trace_[idx];
             if (v <= 0.16F) continue;
-            const float seen = static_cast<float>(std::min<std::uint16_t>(8U, visual_scan_observations_[idx]));
-            const float score = v * (1.0F + 0.025F * seen);
+            // Observation count is useful reliability telemetry, but must not
+            // change the identity of the scan cue merely because one fixation
+            // happened earlier or overlapped another. Rank by the retained
+            // gaze-stable feature itself.
+            const float score = v;
             candidates.emplace_back(score, q);
         }
         std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
