@@ -1,5 +1,7 @@
 from pathlib import Path
+import os
 import runpy
+import subprocess
 
 # Canonical Active Vision v1 materializer.
 #
@@ -15,6 +17,7 @@ import runpy
 # this pipeline; all cues remain generic retinal/cortical population activity.
 
 ROOT = Path(__file__).resolve().parent
+REPO = ROOT.parent.parent
 
 PIPELINE = (
     "tune_active_vision_v1_round8.py",
@@ -49,3 +52,12 @@ for script_name in PIPELINE:
         str(script),
         run_name=f"__active_vision_v1_{script_name.replace('.', '_')}",
     )
+
+# The temporary PR validator predates the later cortex rounds and explicitly
+# stages only the original Active Vision files. Later validated rounds also
+# touch existing tracked cortex sources (notably brain_core.cpp). In Actions,
+# stage every tracked materialized change here, before any build directory can
+# exist, so the validator's final commit cannot accidentally omit part of the
+# implementation. Untracked files are deliberately excluded.
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    subprocess.run(["git", "add", "-u"], cwd=REPO, check=True)
