@@ -1,0 +1,71 @@
+name: Visual Orienting Attention v1 validation
+
+on:
+  push:
+    branches: [visual-orienting-attention-v1]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: visual-orienting-attention-v1
+  cancel-in-progress: true
+
+jobs:
+  validate-and-materialize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: visual-orienting-attention-v1
+          fetch-depth: 1
+
+      - name: Materialize generic orienting pathway
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/apply_visual_orienting_v1.py
+          git diff --check
+
+      - name: Build and run orienting regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-orient -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+          cmake --build build-orient --parallel 2 --target shisei_visual_attention
+          stdbuf -o0 -e0 ./build-orient/shisei_visual_attention | tee /tmp/visual-attention.log
+
+      - name: Full regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build-orient --parallel 2
+          ctest --test-dir build-orient --output-on-failure
+          ./build-orient/shisei_nursery --rehearsal
+
+      - name: Read-only compatibility with canonical 259216 life
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          test "$(git rev-parse origin/life)" = "2daf2fc62fbdd2a08f7b155c509e8ce5273a222e"
+          git show origin/life:state/shisei.chk > /tmp/shisei-life.chk
+          test "$(sha256sum /tmp/shisei-life.chk | awk '{print $1}')" = "f32b08ec84be03471c5ce4824d86e42ec778ef35a5aec165a5f5d54df859b904"
+          ./build-orient/shisei_visual_detail_v3_probe /tmp/shisei-life.chk | tee /tmp/life-probe.log
+          grep -q 'neurons=259216 growth_base=100000 growth_stages=3 detail_enabled=1 detail_begin=100000 detail_end=238240 memories=82 subjective_ms=1268515' /tmp/life-probe.log
+          test "$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')" = "f32b08ec84be03471c5ce4824d86e42ec778ef35a5aec165a5f5d54df859b904"
+          echo canonical_unchanged=true
+
+      - name: Persist validated source and remove development scaffolding
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'Shisei Development Builder'
+          git config user.email 'shisei-vision@users.noreply.github.com'
+          git add CMakeLists.txt include/shisei/brain.hpp src/visual_detail_cortex.cpp tests/visual_attention.cpp
+          git rm .github/scripts/apply_visual_orienting_v1.py .github/workflows/visual-orienting-v1-validate.yml
+          git diff --cached --check
+          git commit -m 'Visual attention v1: orient gaze toward prediction innovation'
+          git pull --rebase origin visual-orienting-attention-v1
+          git push origin HEAD:refs/heads/visual-orienting-attention-v1
