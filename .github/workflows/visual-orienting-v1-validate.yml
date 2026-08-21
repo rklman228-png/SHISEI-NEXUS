@@ -29,6 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/apply_visual_orienting_v1.py
+          python3 .github/scripts/diagnose_visual_orienting_v1_stable.py
           git diff --check
 
       - name: Build and run orienting regression
@@ -68,7 +69,9 @@ jobs:
           git config user.name 'Shisei Development Builder'
           git config user.email 'shisei-vision@users.noreply.github.com'
           git add CMakeLists.txt include/shisei/brain.hpp src/visual_detail_cortex.cpp tests/visual_attention.cpp
-          git rm .github/scripts/apply_visual_orienting_v1.py .github/workflows/visual-orienting-v1-validate.yml
+          git rm .github/scripts/apply_visual_orienting_v1.py \
+            .github/scripts/diagnose_visual_orienting_v1_stable.py \
+            .github/workflows/visual-orienting-v1-validate.yml
           git diff --cached --check
           git commit -m 'Visual attention v1: orient gaze toward prediction innovation'
           git pull --rebase origin visual-orienting-attention-v1
