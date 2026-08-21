@@ -25,10 +25,11 @@ jobs:
           ref: active-vision-v1-multifixation
           fetch-depth: 1
 
-      - name: Add round8 diagnostics
+      - name: Apply round8 opponent-pair code and diagnostics
         shell: bash
         run: |
           set -euo pipefail
+          python3 .github/scripts/tune_active_vision_v1_round8.py
           python3 .github/scripts/diagnose_active_vision_v1_round8.py
           git diff --check
 
