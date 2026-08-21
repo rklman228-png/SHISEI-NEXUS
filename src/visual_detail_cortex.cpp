@@ -124,6 +124,8 @@ void Brain::configure_visual_detail_cortex() {
         visual_world_error_baseline_.clear();
         visual_world_prediction_observations_.clear();
         visual_scan_trace_.clear();
+        visual_scan_mean_.clear();
+        visual_scan_m2_.clear();
         visual_scan_observations_.clear();
         visual_scan_last_fixation_ms_ = 0;
         visual_scan_last_gaze_x_ = 0.5F;
@@ -144,6 +146,8 @@ void Brain::configure_visual_detail_cortex() {
     visual_world_error_baseline_.assign(kWorldPlane, 0.0F);
     visual_world_prediction_observations_.assign(kWorldFeatureCells, 0U);
     visual_scan_trace_.assign(kWorldFeatureCells, 0.0F);
+    visual_scan_mean_.assign(kWorldFeatureCells, 0.0F);
+    visual_scan_m2_.assign(kWorldFeatureCells, 0.0F);
     visual_scan_observations_.assign(kWorldFeatureCells, 0U);
     visual_scan_last_fixation_ms_ = 0;
     visual_scan_last_gaze_x_ = vision_.gaze_x();
@@ -330,6 +334,8 @@ bool Brain::finalize_visual_detail_frame() {
 
     if (!continue_scan) {
         visual_scan_trace_.assign(kWorldFeatureCells, 0.0F);
+        visual_scan_mean_.assign(kWorldFeatureCells, 0.0F);
+        visual_scan_m2_.assign(kWorldFeatureCells, 0.0F);
         visual_scan_observations_.assign(kWorldFeatureCells, 0U);
         visual_scan_fixations_ = 1U;
     } else {
@@ -350,10 +356,21 @@ bool Brain::finalize_visual_detail_frame() {
             if (coverage[q] < 0.025F) continue;
             const auto idx = off + q;
             const float sample = std::abs(visual_world_current_[idx]);
-            if (sample <= 0.10F) continue;
             visual_scan_trace_[idx] = std::max(visual_scan_trace_[idx], sample);
+
+            // Welford running moments are independent of fixation order. Count
+            // every covered sample, including a quiet one, so a transient that
+            // appears only after one saccade receives high variance instead of
+            // masquerading as a stable world feature.
             auto& observations = visual_scan_observations_[idx];
-            if (observations != std::numeric_limits<std::uint16_t>::max()) ++observations;
+            if (observations != std::numeric_limits<std::uint16_t>::max()) {
+                const auto next = static_cast<std::uint16_t>(observations + 1U);
+                const float delta = sample - visual_scan_mean_[idx];
+                visual_scan_mean_[idx] += delta / static_cast<float>(next);
+                const float delta2 = sample - visual_scan_mean_[idx];
+                visual_scan_m2_[idx] += delta * delta2;
+                observations = next;
+            }
         }
     }
 
@@ -366,35 +383,76 @@ bool Brain::finalize_visual_detail_frame() {
     early_vision_telemetry_.scan_cue_cells.clear();
     early_vision_telemetry_.scan_cue_cells.reserve(192U);
 
-    // Episodic memory can currently retain 192 cue cells. Balance that finite
-    // bandwidth across retinal pathways instead of letting luminance alone win:
-    // 28 samples from each static pathway and 12 from each motion pathway.
-    for (std::uint32_t ch = 0; ch < kDetailChannels; ++ch) {
-        const std::uint32_t budget = ch < 6U ? 28U : 12U;
+    // Trans-saccadic stability cue. A stable scene/object representation uses
+    // the six static retinal pathways; Motion ON/OFF continue to participate in
+    // cortical dynamics and Episode.trace, but saccade-induced motion is not a
+    // stable identity cue. Four-by-four generic retinotopic tiles with two
+    // winners per tile use the entire 192-cell episodic cue budget:
+    // 6 pathways * 16 tiles * 2 = 192.
+    constexpr std::uint32_t stable_channels = 6U;
+    constexpr std::uint32_t tile_cols = 4U;
+    constexpr std::uint32_t tile_rows = 4U;
+    constexpr std::uint32_t tile_width = kWorldSide / tile_cols;
+    constexpr std::uint32_t tile_height = kWorldSide / tile_rows;
+    constexpr std::uint32_t winners_per_tile = 2U;
+
+    for (std::uint32_t ch = 0; ch < stable_channels; ++ch) {
         const auto off = static_cast<std::size_t>(ch) * kWorldPlane;
-        std::vector<std::pair<float, std::uint32_t>> candidates;
-        candidates.reserve(kWorldPlane);
-        for (std::uint32_t q = 0; q < kWorldPlane; ++q) {
-            const auto idx = off + q;
-            const float v = visual_scan_trace_[idx];
-            if (v <= 0.16F) continue;
-            // Observation count is useful reliability telemetry, but must not
-            // change the identity of the scan cue merely because one fixation
-            // happened earlier or overlapped another. Rank by the retained
-            // gaze-stable feature itself.
-            const float score = v;
-            candidates.emplace_back(score, q);
-        }
-        std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
-            if (std::abs(a.first - b.first) > 1.0e-6F) return a.first > b.first;
-            return a.second < b.second;
-        });
-        const auto take = std::min<std::size_t>(budget, candidates.size());
-        for (std::size_t i = 0; i < take; ++i) {
-            const auto q = candidates[i].second;
-            early_vision_telemetry_.scan_cue_cells.push_back(
-                world0 + static_cast<std::uint32_t>(off + q));
-            early_vision_telemetry_.scan_retained_energy += candidates[i].first;
+        for (std::uint32_t ty = 0; ty < tile_rows; ++ty) {
+            for (std::uint32_t tx = 0; tx < tile_cols; ++tx) {
+                const auto x0 = tx * tile_width;
+                const auto y0 = ty * tile_height;
+                const auto x1 = (tx + 1U) * tile_width;
+                const auto y1 = (ty + 1U) * tile_height;
+
+                double tile_sum = 0.0;
+                std::uint32_t tile_count = 0U;
+                for (std::uint32_t y = y0; y < y1; ++y) {
+                    for (std::uint32_t x = x0; x < x1; ++x) {
+                        const auto q = y * kWorldSide + x;
+                        const auto idx = off + q;
+                        if (visual_scan_observations_[idx] == 0U) continue;
+                        tile_sum += visual_scan_mean_[idx];
+                        ++tile_count;
+                    }
+                }
+                const float tile_mean = tile_count > 0U
+                    ? static_cast<float>(tile_sum / static_cast<double>(tile_count)) : 0.0F;
+
+                std::vector<std::pair<float, std::uint32_t>> candidates;
+                candidates.reserve(tile_width * tile_height);
+                for (std::uint32_t y = y0; y < y1; ++y) {
+                    for (std::uint32_t x = x0; x < x1; ++x) {
+                        const auto q = y * kWorldSide + x;
+                        const auto idx = off + q;
+                        const auto obs = visual_scan_observations_[idx];
+                        if (obs == 0U) continue;
+                        const float mean = visual_scan_mean_[idx];
+                        if (mean <= 0.10F) continue;
+                        const float variance = obs > 1U
+                            ? visual_scan_m2_[idx] / static_cast<float>(obs - 1U) : 0.18F;
+                        const float sigma = std::sqrt(std::max(0.0F, variance));
+                        const float cv = sigma / (0.12F + mean);
+                        const float reliability = 1.0F / (1.0F + 2.8F * cv);
+                        const float support = std::min(1.0F, 0.40F + 0.22F * static_cast<float>(obs));
+                        const float normalized = mean / (0.16F + tile_mean);
+                        const float contrast = std::abs(mean - tile_mean) / (0.12F + tile_mean);
+                        const float score = (normalized + 0.28F * contrast) * reliability * support;
+                        candidates.emplace_back(score, q);
+                    }
+                }
+                std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+                    if (std::abs(a.first - b.first) > 1.0e-6F) return a.first > b.first;
+                    return a.second < b.second;
+                });
+                const auto take = std::min<std::size_t>(winners_per_tile, candidates.size());
+                for (std::size_t i = 0; i < take; ++i) {
+                    const auto q = candidates[i].second;
+                    early_vision_telemetry_.scan_cue_cells.push_back(
+                        world0 + static_cast<std::uint32_t>(off + q));
+                    early_vision_telemetry_.scan_retained_energy += visual_scan_mean_[off + q];
+                }
+            }
         }
     }
     std::sort(early_vision_telemetry_.scan_cue_cells.begin(),

@@ -267,6 +267,8 @@ private:
     // ordinary episodic memory/synapses, while a current scan is rebuilt from
     // fresh retinal input after reload.
     std::vector<float> visual_scan_trace_;
+    std::vector<float> visual_scan_mean_;
+    std::vector<float> visual_scan_m2_;
     std::vector<std::uint16_t> visual_scan_observations_;
     std::uint64_t visual_scan_last_fixation_ms_ = 0;
     float visual_scan_last_gaze_x_ = 0.5F;
