@@ -42,6 +42,7 @@ jobs:
           python3 .github/scripts/tune_visual_detail_cortex_v3_round12.py
           python3 .github/scripts/tune_visual_detail_cortex_v3_round13.py
           python3 .github/scripts/tune_visual_detail_cortex_v3_round14.py
+          python3 .github/scripts/tune_visual_detail_cortex_v3_round15.py
 
       - name: Build and run regressions
         shell: bash
