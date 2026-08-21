@@ -30,9 +30,9 @@ jobs:
         run: |
           set -euo pipefail
           # Rounds 1-5 are already materialized in the feature branch runtime.
-          # Replaying historical patch scripts against the materialized source is
-          # intentionally avoided; only the current not-yet-persisted tuning runs.
-          python3 .github/scripts/tune_active_vision_v1_round6.py
+          # Round 6 was diagnostic and is intentionally superseded by the
+          # append-only population code in round 7.
+          python3 .github/scripts/tune_active_vision_v1_round7.py
           git diff --check
 
       - name: Build and run full regression suite
@@ -68,7 +68,7 @@ jobs:
             src/visual_detail_cortex.cpp tests/active_vision.cpp
           git diff --cached --check
           if ! git diff --cached --quiet; then
-            git commit -m 'Active Vision v1: stabilize trans-saccadic local structure'
+            git commit -m 'Active Vision v1: append stable visual population code'
             git pull --rebase origin active-vision-v1-multifixation
             git push origin HEAD:refs/heads/active-vision-v1-multifixation
           fi
