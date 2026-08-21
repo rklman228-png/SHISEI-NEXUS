@@ -8,6 +8,7 @@ on:
       - .github/scripts/diagnose_visual_detail_v2.py
       - .github/scripts/tune_visual_detail_v2_round3.py
       - .github/scripts/tune_visual_detail_v2_round4.py
+      - .github/scripts/tune_visual_detail_v2_round5.py
       - .github/workflows/visual_detail_v2_validate.yml
   pull_request:
     branches: [main]
@@ -38,6 +39,9 @@ jobs:
           fi
           if ! grep -q 'kStableFeatureChannels = 16U' src/brain_core.cpp; then
             python3 .github/scripts/tune_visual_detail_v2_round4.py
+          fi
+          if ! grep -q 'fine_detail_error_energy' include/shisei/brain.hpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round5.py
           fi
       - name: Build, test, benchmark and persist report
         shell: bash
