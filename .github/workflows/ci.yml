@@ -46,7 +46,7 @@ jobs:
         run: ./build/shisei_nursery --rehearsal
 
   canonical-growth-200k:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.head_ref == 'canonical-growth-run')
     needs: cpu-regression
     runs-on: ubuntu-24.04
     timeout-minutes: 20
