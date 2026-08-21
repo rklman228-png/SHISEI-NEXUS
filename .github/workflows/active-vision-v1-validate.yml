@@ -1,0 +1,70 @@
+name: Active Vision v1 validation
+
+on:
+  push:
+    branches: [active-vision-v1-multifixation]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: active-vision-v1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-active-vision:
+    if: github.event_name == 'push' || github.head_ref == 'active-vision-v1-multifixation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: active-vision-v1-multifixation
+          fetch-depth: 1
+
+      - name: Materialize Active Vision v1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/apply_active_vision_v1.py
+          git diff --check
+
+      - name: Build and run full regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-av1 -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+          cmake --build build-av1 --parallel 2
+          stdbuf -o0 -e0 ./build-av1/shisei_active_vision | tee /tmp/active-vision-v1.log
+          ctest --test-dir build-av1 --output-on-failure
+
+      - name: Read-only canonical 250k compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          test "$(git rev-parse origin/life)" = "2e0bab9126952f033e691d96f18aa49c77ea640f"
+          git show origin/life:state/shisei.chk > /tmp/life-250k.chk
+          test "$(sha256sum /tmp/life-250k.chk | awk '{print $1}')" = "41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240"
+          ./build-av1/shisei_visual_detail_v3_probe /tmp/life-250k.chk | tee /tmp/life-active-vision-probe.log
+          grep -q 'neurons=250000 growth_base=100000 growth_stages=2 detail_enabled=1 detail_begin=100000 detail_end=238240 memories=82 subjective_ms=1268515' /tmp/life-active-vision-probe.log
+          test "$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')" = "41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240"
+          echo canonical_unchanged=true
+
+      - name: Persist validated implementation
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'Shisei Development Builder'
+          git config user.email 'shisei-vision@users.noreply.github.com'
+          git add -- CMakeLists.txt include/shisei/brain.hpp src/brain_experience.cpp \
+            src/visual_detail_cortex.cpp tests/active_vision.cpp
+          git diff --cached --check
+          if ! git diff --cached --quiet; then
+            git commit -m 'Active Vision v1: bind multifixation world trace to memory'
+            git pull --rebase origin active-vision-v1-multifixation
+            git push origin HEAD:refs/heads/active-vision-v1-multifixation
+          fi
