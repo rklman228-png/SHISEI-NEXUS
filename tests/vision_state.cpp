@@ -42,7 +42,7 @@ int main(){
   const auto image=scene();const auto result=brain.present_visual_frame(image,40,false);assert(!result.active_afferents.empty());
   const auto gx=brain.vision().gaze_x(),gy=brain.vision().gaze_y();const auto adapt=brain.vision().adaptation(),prev=brain.vision().previous_luminance();
   const auto path=std::filesystem::temp_directory_path()/"shisei_vision_state.chk";std::filesystem::remove(path);brain.save_checkpoint(path);
-  std::ifstream in(path,std::ios::binary);std::array<char,8> magic{};in.read(magic.data(),static_cast<std::streamsize>(magic.size()));const std::array<char,8> expected{'S','H','I','S','E','I','1','1'};assert(magic==expected);
+  std::ifstream in(path,std::ios::binary);std::array<char,8> magic{};in.read(magic.data(),static_cast<std::streamsize>(magic.size()));const std::array<char,8> expected{'S','H','I','S','E','I','1','2'};assert(magic==expected);
   shisei::Brain restored(shisei::BrainConfig::smoke());restored.load_checkpoint(path);
   assert(near(restored.vision().gaze_x(),gx)&&near(restored.vision().gaze_y(),gy));assert(restored.vision().adaptation()==adapt);assert(restored.vision().previous_luminance()==prev);
   const auto again=restored.present_visual_frame(image,40,false);assert(!again.active_afferents.empty());std::filesystem::remove(path);

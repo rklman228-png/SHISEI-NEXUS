@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,12 @@ struct MotorWindowTelemetry {
     std::uint8_t winner = 0;
     bool emitted = false;
     std::array<std::uint16_t, 256> votes{};
+};
+
+struct GrowthStage {
+    std::uint32_t from_neurons = 0;
+    std::uint32_t to_neurons = 0;
+    std::uint64_t seed = 0;
 };
 
 struct EyeMotorTelemetry {
@@ -101,6 +108,13 @@ public:
 
     void save_checkpoint(const std::filesystem::path& path) const;
     void load_checkpoint(const std::filesystem::path& path);
+
+    // Development is allowed to recruit genuinely new neurons. Existing IDs,
+    // memories and synapses are never renumbered.
+    void grow_to(std::uint32_t target_neurons);
+    [[nodiscard]] std::uint32_t motor_begin_id() const noexcept { return motor_begin(); }
+    [[nodiscard]] std::uint32_t growth_base_neurons() const noexcept { return growth_base_neurons_; }
+    [[nodiscard]] const std::vector<GrowthStage>& growth_stages() const noexcept { return growth_stages_; }
 
     [[nodiscard]] const BrainStats& stats() const noexcept { return stats_; }
     [[nodiscard]] const BrainConfig& config() const noexcept { return cfg_; }
@@ -182,6 +196,12 @@ private:
 
     BrainConfig cfg_;
     Network network_;
+
+    // Stable developmental anatomy. motor_begin_anchor_ prevents appended
+    // cortex from moving an already learned actuator population.
+    std::uint32_t motor_begin_anchor_ = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t growth_base_neurons_ = 0;
+    std::vector<GrowthStage> growth_stages_;
     SubjectiveClock clock_;
     EventQueue queue_;
     TextCodec text_;

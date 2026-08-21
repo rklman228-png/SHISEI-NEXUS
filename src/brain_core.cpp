@@ -325,6 +325,10 @@ void Brain::initialize() {
         throw std::invalid_argument("invalid Shisei brain configuration");
     }
 
+    motor_begin_anchor_ = cfg_.neurons - std::min(cfg_.motor_neurons, cfg_.neurons);
+    growth_base_neurons_ = cfg_.neurons;
+    growth_stages_.clear();
+
     configure_vision_anatomy();
     network_.initialize(cfg_);
     soma_v_.assign(cfg_.neurons, -65.0F);
@@ -370,6 +374,48 @@ void Brain::initialize() {
     sleeping_ = false;
     modulator_ = 0.0F;
     stats_ = {};
+}
+
+void Brain::grow_to(std::uint32_t target_neurons) {
+    if (target_neurons <= cfg_.neurons) return;
+    if (cfg_.fanout == 0 || cfg_.dendrites_per_neuron == 0) {
+        throw std::runtime_error("cannot grow an uninitialized brain");
+    }
+
+    const auto old_neurons = cfg_.neurons;
+    if (motor_begin_anchor_ == std::numeric_limits<std::uint32_t>::max()) {
+        motor_begin_anchor_ = old_neurons - std::min(cfg_.motor_neurons, old_neurons);
+    }
+    if (growth_base_neurons_ == 0) growth_base_neurons_ = old_neurons;
+
+    BrainConfig next = cfg_;
+    next.neurons = target_neurons;
+    const std::uint64_t seed = maintenance_rng_.next() ^
+        (static_cast<std::uint64_t>(old_neurons) << 32U) ^ target_neurons ^ 0x47524F575448ULL;
+    network_.grow_to(next, seed);
+    cfg_ = next;
+
+    soma_v_.resize(cfg_.neurons, -65.0F);
+    adaptation_.resize(cfg_.neurons, 0.0F);
+    calcium_.resize(cfg_.neurons, 0.0F);
+    dendrite_v_.resize(static_cast<std::size_t>(cfg_.neurons) * cfg_.dendrites_per_neuron, 0.0F);
+    last_spike_ms_.resize(cfg_.neurons, std::numeric_limits<std::uint32_t>::max());
+    active_stamp_.resize(cfg_.neurons, 0U);
+    recent_inputs_.resize(static_cast<std::size_t>(cfg_.neurons) * kRecentSlots);
+    recent_head_.resize(cfg_.neurons, 0U);
+    experience_stamp_.resize(cfg_.neurons, 0U);
+
+    dirty_edge_bits_.resize((network_.edges().size() + 7U) / 8U, 0U);
+
+    auto heat = tiers_.states();
+    const auto ensembles = std::max<std::uint32_t>(1U, (cfg_.neurons + 255U) / 256U);
+    const auto old_heat = static_cast<std::uint32_t>(heat.size());
+    heat.resize(ensembles);
+    for (std::uint32_t id = old_heat; id < ensembles; ++id) heat[id].id = id;
+    tiers_.restore_states(std::move(heat));
+
+    growth_stages_.push_back(GrowthStage{old_neurons, cfg_.neurons, seed});
+    stats_.active_neurons = static_cast<std::uint32_t>(active_.size());
 }
 
 void Brain::mark_edge_dirty(std::uint64_t edge_index) {

@@ -63,6 +63,42 @@ public:
         offsets_[cfg.neurons] = edge;
     }
 
+    void grow_to(const BrainConfig& stage_cfg, std::uint64_t stage_seed) {
+        if (stage_cfg.neurons <= cfg_.neurons) return;
+        if (stage_cfg.fanout != cfg_.fanout ||
+            stage_cfg.dendrites_per_neuron != cfg_.dendrites_per_neuron ||
+            stage_cfg.max_delay_ms != cfg_.max_delay_ms) {
+            throw std::invalid_argument("growth cannot rewrite existing network dimensions");
+        }
+
+        const auto old_neurons = cfg_.neurons;
+        const auto old_edges = static_cast<std::uint64_t>(edges_.size());
+        cfg_ = stage_cfg;
+        offsets_.resize(static_cast<std::size_t>(cfg_.neurons) + 1U);
+        edges_.resize(static_cast<std::size_t>(cfg_.synapse_count()));
+
+        // A growth stage has its own saved seed. Only appended neurons consume
+        // it; no RNG call or edge of the lived core is replayed or rewritten.
+        XorShift64 rng(stage_seed);
+        std::uint64_t edge = old_edges;
+        for (std::uint32_t src = old_neurons; src < cfg_.neurons; ++src) {
+            offsets_[src] = edge;
+            const bool src_inhibitory = (rng.next() % 100U) < 20U;
+            for (std::uint32_t j = 0; j < cfg_.fanout; ++j, ++edge) {
+                auto& syn = edges_[static_cast<std::size_t>(edge)];
+                syn.target = sample_target(src, rng);
+                const int magnitude = 192 + static_cast<int>(rng.next() % 641U);
+                syn.weight_q = static_cast<std::int16_t>(src_inhibitory ? -magnitude : magnitude);
+                syn.delay_ms = static_cast<std::uint8_t>(1U + (rng.next() % cfg_.max_delay_ms));
+                const auto branch = static_cast<std::uint8_t>(rng.next() % cfg_.dendrites_per_neuron);
+                syn.meta = static_cast<std::uint8_t>(branch & PackedSynapse::kCompartmentMask);
+                if (src_inhibitory) syn.meta |= PackedSynapse::kInhibitory;
+                if ((rng.next() % 100U) < 88U) syn.meta |= PackedSynapse::kPlastic;
+            }
+        }
+        offsets_[cfg_.neurons] = edge;
+    }
+
     [[nodiscard]] std::uint32_t sample_target(std::uint32_t src, XorShift64& rng) const noexcept {
         if (cfg_.neurons <= 1) return 0;
         std::uint32_t target = 0;
