@@ -74,6 +74,20 @@ struct EarlyVisionTelemetry {
     std::vector<std::uint32_t> disparity_cells;
     std::array<std::uint32_t, 4> orientation_spikes{};
     std::array<std::uint32_t, 9> disparity_spikes{};
+
+    // Developer telemetry from the append-only high-detail pathway. Values are
+    // neuron IDs except mismatch_world_cells, which are 96x96 retinotopic
+    // positions. Nothing here carries an object/category/identity label.
+    std::vector<std::uint32_t> eye_detail_cells;
+    std::vector<std::uint32_t> binocular_detail_cells;
+    std::vector<std::uint32_t> world_feature_cells;
+    std::vector<std::uint32_t> prediction_error_cells;
+    std::vector<std::uint32_t> mismatch_world_cells;
+    float prediction_error_energy = 0.0F;
+    float fine_prediction_error_energy = 0.0F;
+    std::vector<float> prediction_error_field;
+    std::vector<float> fine_prediction_error_field;
+    std::vector<float> prediction_innovation_field;
 };
 
 class Brain {
@@ -115,6 +129,13 @@ public:
     [[nodiscard]] std::uint32_t motor_begin_id() const noexcept { return motor_begin(); }
     [[nodiscard]] std::uint32_t growth_base_neurons() const noexcept { return growth_base_neurons_; }
     [[nodiscard]] const std::vector<GrowthStage>& growth_stages() const noexcept { return growth_stages_; }
+
+    // Developer anatomy introspection. The detail cortex exists only when a
+    // grown brain has enough appended neurons; it never steals cells from the
+    // already-lived core.
+    [[nodiscard]] bool visual_detail_cortex_enabled() const noexcept;
+    [[nodiscard]] std::uint32_t visual_detail_cortex_begin() const noexcept;
+    [[nodiscard]] std::uint32_t visual_detail_cortex_end() const noexcept;
 
     [[nodiscard]] const BrainStats& stats() const noexcept { return stats_; }
     [[nodiscard]] const BrainConfig& config() const noexcept { return cfg_; }
@@ -177,6 +198,13 @@ private:
     void propagate_v1_to_simple(std::uint32_t neuron);
     void propagate_simple_to_complex(std::uint32_t neuron);
 
+    void configure_visual_detail_cortex();
+    void reset_visual_detail_frame();
+    void project_visual_detail_afferent(const RetinalSpike& spike);
+    void propagate_visual_detail_spike(std::uint32_t neuron);
+    [[nodiscard]] bool is_visual_detail_neuron(std::uint32_t neuron) const noexcept;
+    bool finalize_visual_detail_frame();
+
     [[nodiscard]] std::uint32_t motor_begin() const noexcept;
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t>
     motor_channel(unsigned char byte) const noexcept;
@@ -209,6 +237,21 @@ private:
     VisionSystem legacy_vision_;
     std::vector<std::uint32_t> visual_last_afferent_ms_;
     std::vector<float> visual_last_afferent_response_;
+
+    // Transient cortical working state. These vectors are intentionally not
+    // checkpointed: learned synapses and autobiographical memory persist, while
+    // the currently visible scene/prediction workspace is rebuilt after reload.
+    std::vector<std::uint16_t> visual_detail_eye_frame_counts_;
+    std::vector<std::uint16_t> visual_detail_binocular_frame_counts_;
+    std::vector<float> visual_detail_eye_frame_response_;
+    std::vector<float> visual_world_current_;
+    std::vector<float> visual_world_prediction_mean_;
+    std::vector<float> visual_world_prediction_variance_;
+    std::vector<float> visual_world_prediction_trend_;
+    std::vector<float> visual_world_error_baseline_;
+    std::vector<std::uint16_t> visual_world_prediction_observations_;
+    bool visual_world_prediction_valid_ = false;
+
     EarlyVisionTelemetry early_vision_telemetry_{};
     TierManager tiers_;
     MemorySystem memory_;

@@ -150,6 +150,12 @@ VisionResult Brain::present_visual_stereo_frame(const RgbFrame& left,
         }
         tick();
     }
+
+    // A grown cortex gets a short post-retinal settling phase. These are real
+    // subjective milliseconds in which gaze-stable feature and mismatch cells
+    // can spike and become part of the ongoing experience trace.
+    if (finalize_visual_detail_frame()) think(2);
+
     auto recalled = memory_.recall(clock_.now_ms(), result.active_afferents);
     if (!recalled.episode && high_res && !legacy.active_afferents.empty()) {
         recalled = memory_.recall(clock_.now_ms(), legacy.active_afferents);

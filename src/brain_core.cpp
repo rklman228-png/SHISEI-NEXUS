@@ -125,12 +125,14 @@ void Brain::configure_vision_anatomy() {
         visual_last_afferent_ms_.clear();
         visual_last_afferent_response_.clear();
     }
+    configure_visual_detail_cortex();
     reset_early_vision_telemetry();
 }
 
 void Brain::reset_early_vision_telemetry() {
     early_vision_telemetry_ = {};
     early_vision_telemetry_.frame_started_ms = clock_.now_ms();
+    reset_visual_detail_frame();
 }
 
 void Brain::record_early_visual_spike(std::uint32_t neuron) {
@@ -236,6 +238,11 @@ void Brain::project_visual_afferent(const RetinalSpike& spike) {
         stimulate(spike.sensory_neuron, 16.0F + 5.0F * spike.response);
         return;
     }
+
+    // The grown detail cortex receives an eye-specific copy before the legacy
+    // binocular V1 convergence below. Thus no information has to be recovered
+    // from an already fused 48x48 representation.
+    project_visual_detail_afferent(spike);
 
     constexpr std::uint32_t plane = kV1Plane;
     constexpr std::uint32_t eye_stride = plane * VisionSystem::kRetinalPathways;
@@ -415,6 +422,7 @@ void Brain::grow_to(std::uint32_t target_neurons) {
     tiers_.restore_states(std::move(heat));
 
     growth_stages_.push_back(GrowthStage{old_neurons, cfg_.neurons, seed});
+    configure_visual_detail_cortex();
     stats_.active_neurons = static_cast<std::uint32_t>(active_.size());
 }
 
@@ -471,6 +479,12 @@ void Brain::apply_due_events() {
 
     for (const auto& ev : events) {
         if (ev.target >= cfg_.neurons) continue;
+        // The append-only early detail cortex has explicit retinal/binocular/
+        // remapping anatomy. Random birth-graph edges are allowed to carry its
+        // output into generic cortex, but they must not inject arbitrary noise
+        // back into the retinotopic sheet. Learned feedback can be added later
+        // as its own structured pathway.
+        if (is_visual_detail_neuron(ev.target)) continue;
         const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);
         dendrite_v_[static_cast<std::size_t>(ev.target) * cfg_.dendrites_per_neuron + branch] += ev.amplitude;
         record_recent_input(ev.target, ev.edge_index);
@@ -514,13 +528,22 @@ void Brain::emit_spike(std::uint32_t neuron) {
     record_early_visual_spike(neuron);
     if (is_v1_neuron(cfg_, neuron)) propagate_v1_to_simple(neuron);
     else if (is_simple_neuron(cfg_, neuron)) propagate_simple_to_complex(neuron);
+    propagate_visual_detail_spike(neuron);
     potentiate_recent_inputs(neuron);
     record_coactivity(neuron);
     observe_motor_spike(neuron);
     last_spike_ms_[neuron] = static_cast<std::uint32_t>(clock_.now_ms());
 
-    calcium_[neuron] = std::min(4.0F, calcium_[neuron] + 0.18F);
-    adaptation_[neuron] += 1.4F;
+    if (is_visual_detail_neuron(neuron)) {
+        // Retina already performs strong adaptation. Keep only mild cortical
+        // accommodation here so repeated fixations do not turn the same fine
+        // structure into a different code purely through generic dynamics.
+        calcium_[neuron] = std::min(2.0F, calcium_[neuron] + 0.07F);
+        adaptation_[neuron] += 0.32F;
+    } else {
+        calcium_[neuron] = std::min(4.0F, calcium_[neuron] + 0.18F);
+        adaptation_[neuron] += 1.4F;
+    }
 
     if (recording_experience_ && experience_stamp_[neuron] != experience_epoch_) {
         experience_stamp_[neuron] = experience_epoch_;
@@ -537,7 +560,12 @@ void Brain::emit_spike(std::uint32_t neuron) {
     // Early visual cortex is locally wired and sparse. Its anatomical direct
     // projections above carry retinotopy; only a small plastic recurrent tail
     // enters the generic cortex.
-    if (is_v1_neuron(cfg_, neuron)) {
+    if (is_visual_detail_neuron(neuron)) {
+        // Direct retinotopic projections carry the dense visual stream. Keep
+        // only a small plastic tail into generic cortex so 250M random edges do
+        // not all fire for every retinal event.
+        end = std::min<std::uint64_t>(end, begin + 24ULL);
+    } else if (is_v1_neuron(cfg_, neuron)) {
         end = std::min<std::uint64_t>(end, begin + kV1SparseRecurrentFanout);
     } else if (is_early_visual_neuron(cfg_, neuron)) {
         end = std::min<std::uint64_t>(end, begin + kEarlyVisualSparseFanout);
@@ -695,8 +723,8 @@ void Brain::update_active_neurons() {
         adaptation_[neuron] *= sleeping_ ? 0.975F : 0.985F;
         calcium_[neuron] *= sleeping_ ? 0.992F : 0.9988F;
 
-        if (!sleeping_ && !population_busy && calcium_[neuron] > 0.06F &&
-            ((clock_.now_ms() + neuron) % 11U) == 0U) {
+        if (!sleeping_ && !population_busy && !is_visual_detail_neuron(neuron) &&
+            calcium_[neuron] > 0.06F && ((clock_.now_ms() + neuron) % 11U) == 0U) {
             const auto branch = static_cast<std::uint16_t>(
                 (neuron + static_cast<std::uint32_t>(clock_.now_ms() / 11U)) %
                 cfg_.dendrites_per_neuron);
@@ -704,11 +732,13 @@ void Brain::update_active_neurons() {
         }
 
         const float leak = (-65.0F - soma_v_[neuron]) * (sleeping_ ? 0.060F : 0.045F);
-        const float working_bias = sleeping_ ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
+        const float working_bias = (sleeping_ || is_visual_detail_neuron(neuron))
+            ? 0.0F : std::min(0.45F, calcium_[neuron] * 0.12F);
         soma_v_[neuron] += leak + dendritic_drive + (branch_spike ? 2.0F : 0.0F) +
                            working_bias - adaptation_[neuron] * 0.035F;
 
         const float anatomical_threshold =
+            is_visual_detail_neuron(neuron) ? -59.6F :
             is_disparity_neuron(cfg_, neuron) ? -60.0F :
             (is_simple_neuron(cfg_, neuron) || is_complex_neuron(cfg_, neuron)) ? -59.2F :
             -50.0F;
@@ -719,7 +749,8 @@ void Brain::update_active_neurons() {
         }
 
         bool still_active = std::abs(soma_v_[neuron] + 65.0F) > 0.05F ||
-                            (!sleeping_ && calcium_[neuron] > 0.015F);
+                            (!sleeping_ && !is_visual_detail_neuron(neuron) &&
+                             calcium_[neuron] > 0.015F);
         for (std::uint16_t b = 0; b < cfg_.dendrites_per_neuron && !still_active; ++b) {
             still_active = std::abs(dendrite_v_[base + b]) > 0.01F;
         }
