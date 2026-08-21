@@ -1,6 +1,6 @@
 # Visual Detail Cortex v2 validation
 
-source_parent=ce9c8b4d74f531ad2c384abe0c91a9a9d3ebd267
+source_parent=8efaa5b1e3d232407167d5d2206654658c1c7e5f
 
 test_rc=8
 ```
@@ -9,13 +9,13 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  1: shisei_smoke
  1/13 Test  #1: shisei_smoke .....................   Passed    0.02 sec
       Start  2: shisei_development
- 2/13 Test  #2: shisei_development ...............   Passed    0.53 sec
+ 2/13 Test  #2: shisei_development ...............   Passed    0.60 sec
       Start  3: shisei_sensorimotor
  3/13 Test  #3: shisei_sensorimotor ..............   Passed    0.01 sec
       Start  4: shisei_sensorimotor_scale
- 4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.05 sec
+ 4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.04 sec
       Start  5: shisei_motor_repertoire
- 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.53 sec
+ 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.51 sec
       Start  6: shisei_episodic_binding
  6/13 Test  #6: shisei_episodic_binding ..........   Passed    0.00 sec
       Start  7: shisei_temporal_episode
@@ -27,32 +27,25 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start 10: shisei_vision_state
 10/13 Test #10: shisei_vision_state ..............   Passed    0.04 sec
       Start 11: shisei_vision_v4
-11/13 Test #11: shisei_vision_v4 .................   Passed    0.31 sec
+11/13 Test #11: shisei_vision_v4 .................   Passed    0.30 sec
       Start 12: shisei_early_visual_cortex
-12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.29 sec
+12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.35 sec
       Start 13: shisei_visual_detail_v2
-13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  14.32 sec
-face_prediction same_error=144.188 twin_error=142.765 same_mismatch=165 twin_mismatch=162
-diff_prediction control_cells=370 control_clusters=6 control_energy=358.28 changed_cells=373 changed_clusters=5 changed_energy=393.622 spikes=496
+13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  13.76 sec
+face_prediction same_error=312.507 twin_error=315.559 same_mismatch=437 twin_mismatch=433
+diff_prediction control_cells=440 control_clusters=3 control_energy=1028.01 changed_cells=487 changed_clusters=2 changed_energy=1111.3 spikes=974
 shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:100: int main(): Assertion `twin_error > same_error*1.12F + 2.0F' failed.
 
 
 92% tests passed, 1 tests failed out of 13
 
-Total Test time (real) =  17.52 sec
+Total Test time (real) =  17.36 sec
 
 The following tests FAILED:
 	 13 - shisei_visual_detail_v2 (Subprocess aborted)
 Errors while running CTest
 [  2%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_core.cpp.o
 [  4%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_motor.cpp.o
-/home/runner/work/qwenfor/qwenfor/src/brain_core.cpp: In member function ‘bool shisei::Brain::finalize_visual_detail_frame()’:
-/home/runner/work/qwenfor/qwenfor/src/brain_core.cpp:428:13: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
-  428 |             if(forward>900)forward=0;if(reverse>900)reverse=0;const float error=std::max(forward,reverse);
-      |             ^~
-/home/runner/work/qwenfor/qwenfor/src/brain_core.cpp:428:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
-  428 |             if(forward>900)forward=0;if(reverse>900)reverse=0;const float error=std::max(forward,reverse);
-      |                                      ^~
 [  6%] Building CXX object CMakeFiles/shisei_core.dir/src/brain_experience.cpp.o
 [  8%] Building CXX object CMakeFiles/shisei_core.dir/src/memory.cpp.o
 [ 11%] Building CXX object CMakeFiles/shisei_core.dir/src/checkpoint.cpp.o
@@ -122,14 +115,14 @@ Errors while running CTest
 -- Check for working CXX compiler: /usr/bin/c++ - skipped
 -- Detecting CXX compile features
 -- Detecting CXX compile features - done
--- Configuring done (1.1s)
--- Generating done (0.0s)
+-- Configuring done (0.3s)
+-- Generating done (0.1s)
 -- Build files have been written to: /home/runner/work/qwenfor/qwenfor/build-vd2
 ```
 
 ## Fine-detail benchmark
-face_prediction same_error=144.188 twin_error=142.765 same_mismatch=165 twin_mismatch=162
-diff_prediction control_cells=370 control_clusters=6 control_energy=358.28 changed_cells=373 changed_clusters=5 changed_energy=393.622 spikes=496
+face_prediction same_error=312.507 twin_error=315.559 same_mismatch=437 twin_mismatch=433
+diff_prediction control_cells=440 control_clusters=3 control_energy=1028.01 changed_cells=487 changed_clusters=2 changed_energy=1111.3 spikes=974
 shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:100: int main(): Assertion `twin_error > same_error*1.12F + 2.0F' failed.
 
 final_rc=8
