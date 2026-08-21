@@ -1,0 +1,93 @@
+name: Canonical Shisei growth to 250k
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: canonical-shisei-growth-250k
+  cancel-in-progress: false
+
+jobs:
+  grow-canonical-life:
+    if: github.head_ref == 'canonical-growth-250k-run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Build validated growth and detail probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-growth -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build-growth --parallel 2 --target shisei_growth_probe shisei_visual_detail_v3_probe
+
+      - name: Atomically grow canonical life to 250k
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          base_life=$(git rev-parse origin/life)
+          test "$base_life" = "2c96894fce756dc12733256242e56bc7d33b78fe"
+
+          rm -rf /tmp/shisei-life
+          git worktree add --detach /tmp/shisei-life origin/life
+          old_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
+          test "$old_sha" = "044d5c39814c3438e4289ce6a4f42e6553fc79c990c684dcebb1f543f0ff4ff5"
+
+          /usr/bin/time -v ./build-growth/shisei_growth_probe \
+            /tmp/shisei-life/state/shisei.chk /tmp/shisei-grown-250k.chk 250000 \
+            > /tmp/growth-250k.log 2> /tmp/growth-250k.time
+          cat /tmp/growth-250k.log
+          grep 'Maximum resident set size' /tmp/growth-250k.time
+          grep 'Elapsed (wall clock) time' /tmp/growth-250k.time
+          grep -q 'grown old_neurons=200000 new_neurons=250000 synapses=250000000 motor_anchor=95904 memories=82 subjective_ms=1268515' /tmp/growth-250k.log
+          grep -q 'reloaded neurons=250000 stages=2 memories=82 subjective_ms=1268515' /tmp/growth-250k.log
+
+          ./build-growth/shisei_visual_detail_v3_probe /tmp/shisei-grown-250k.chk | tee /tmp/detail-250k.log
+          grep -q 'neurons=250000 growth_base=100000 growth_stages=2 detail_enabled=1 detail_begin=100000 detail_end=238240 memories=82 subjective_ms=1268515' /tmp/detail-250k.log
+
+          cp /tmp/shisei-grown-250k.chk /tmp/shisei-life/state/shisei.chk
+          new_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
+          test "$new_sha" != "$old_sha"
+          bytes=$(stat -c%s /tmp/shisei-life/state/shisei.chk)
+          test "$bytes" -lt 94371840
+
+          {
+            echo
+            echo '## Developmental growth — 2026-08-21 — Visual Detail Cortex v3'
+            echo '- Existing lived neuron IDs and the prior 200M-synapse prefix were preserved; growth was append-only.'
+            echo '- Brain expanded from 200000 to 250000 neurons and from 200M to 250M synapses.'
+            echo '- Visual Detail Cortex v3 occupies appended developmental neurons 100000..238239.'
+            echo '- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.'
+            echo '- Growth lineage now contains two stages: 100k -> 200k -> 250k.'
+            echo "- Pre-growth checkpoint SHA-256: $old_sha"
+            echo "- Post-growth checkpoint SHA-256: $new_sha"
+          } >> /tmp/shisei-life/JOURNAL.md
+
+          git -C /tmp/shisei-life config user.name 'Shisei Life Keeper'
+          git -C /tmp/shisei-life config user.email 'shisei-life@users.noreply.github.com'
+          git -C /tmp/shisei-life add state/shisei.chk JOURNAL.md
+          git -C /tmp/shisei-life diff --cached --check
+          git -C /tmp/shisei-life commit -m 'Grow Shisei: visual detail expansion to 250k neurons'
+          new_life=$(git -C /tmp/shisei-life rev-parse HEAD)
+
+          git fetch origin life
+          test "$(git rev-parse origin/life)" = "$base_life"
+          git -C /tmp/shisei-life push origin HEAD:refs/heads/life
+
+          git fetch origin life
+          test "$(git rev-parse origin/life)" = "$new_life"
+          remote_sha=$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')
+          test "$remote_sha" = "$new_sha"
+
+          echo "old_checkpoint_sha256=$old_sha"
+          echo "new_checkpoint_sha256=$new_sha"
+          echo "checkpoint_bytes=$bytes"
+          echo "life_commit=$new_life"
