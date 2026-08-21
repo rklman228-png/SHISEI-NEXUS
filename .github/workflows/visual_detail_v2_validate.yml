@@ -9,6 +9,7 @@ on:
       - .github/scripts/tune_visual_detail_v2_round3.py
       - .github/scripts/tune_visual_detail_v2_round4.py
       - .github/scripts/tune_visual_detail_v2_round5.py
+      - .github/scripts/tune_visual_detail_v2_round6.py
       - .github/workflows/visual_detail_v2_validate.yml
   pull_request:
     branches: [main]
@@ -42,6 +43,9 @@ jobs:
           fi
           if ! grep -q 'fine_detail_error_energy' include/shisei/brain.hpp; then
             python3 .github/scripts/tune_visual_detail_v2_round5.py
+          fi
+          if ! grep -q 'visual_world_prediction_variance_' include/shisei/brain.hpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round6.py
           fi
       - name: Build, test, benchmark and persist report
         shell: bash
