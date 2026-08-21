@@ -95,6 +95,13 @@ struct EarlyVisionTelemetry {
     std::vector<std::uint32_t> scan_cue_cells;
     std::uint32_t scan_fixations = 0;
     float scan_retained_energy = 0.0F;
+    // Developer-only pre-quantization Active Vision diagnostics. One value per
+    // 8x8 world tile; never checkpointed and never fed back into the brain.
+    std::vector<float> scan_luma_tail_contrast;
+    std::vector<float> scan_luma_tail_gradient;
+    // Developer-only current-fixation world-space orientation distribution:
+    // 8x8 retinotopic tiles x 4 unsigned gradient orientations.
+    std::vector<float> frame_world_orientation_energy;
     bool visual_recall_hit = false;
     float visual_recall_similarity = 0.0F;
 };
@@ -270,6 +277,22 @@ private:
     std::vector<float> visual_scan_mean_;
     std::vector<float> visual_scan_m2_;
     std::vector<std::uint16_t> visual_scan_observations_;
+
+    // Complementary static retinal pathways are accumulated jointly across
+    // saccades. These are transient working-state moments, never checkpointed.
+    std::vector<float> visual_scan_pair_peak_;
+    std::vector<float> visual_scan_pair_mean_;
+    std::vector<float> visual_scan_pair_m2_;
+    std::vector<float> visual_scan_pair_polarity_mean_;
+    std::vector<float> visual_scan_pair_polarity_m2_;
+    std::vector<std::uint16_t> visual_scan_pair_observations_;
+
+    // Best-foveal sample per world point across the current scan. The winning
+    // fixation is selected by minimum gaze eccentricity, independent of order.
+    std::vector<float> visual_scan_best_eccentricity_;
+    std::vector<std::uint32_t> visual_scan_best_gaze_key_;
+    std::vector<float> visual_scan_foveal_luma_polarity_;
+    std::vector<float> visual_scan_foveal_luma_magnitude_;
     std::uint64_t visual_scan_last_fixation_ms_ = 0;
     float visual_scan_last_gaze_x_ = 0.5F;
     float visual_scan_last_gaze_y_ = 0.5F;

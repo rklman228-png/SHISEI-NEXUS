@@ -274,6 +274,7 @@ VisionResult VisionSystem::process_stereo(const RgbFrame& left,
     const auto gside = ganglion_side_;
     const auto rplane = static_cast<std::size_t>(rside) * rside;
     std::array<std::vector<float>, 2> l_plane, m_plane, s_plane, rod_plane, lum_plane, old_lum;
+    std::array<std::vector<float>, 2> structural_lum, structural_rg, structural_by;
     VisionResult result;
     if (collect_debug) {
         result.debug.receptor_width = result.debug.receptor_height = rside;
@@ -292,6 +293,9 @@ VisionResult VisionSystem::process_stereo(const RgbFrame& left,
         rod_plane[eye].assign(rplane, 0.0F);
         lum_plane[eye].assign(rplane, 0.0F);
         old_lum[eye].assign(rplane, 0.0F);
+        structural_lum[eye].assign(rplane, 0.0F);
+        structural_rg[eye].assign(rplane, 0.0F);
+        structural_by[eye].assign(rplane, 0.0F);
         if (collect_debug) result.debug.retinal_rgb[eye].assign(rplane, {});
 
         const auto& view = *views[eye];
@@ -326,6 +330,14 @@ VisionResult VisionSystem::process_stereo(const RgbFrame& left,
                 const bool blind = blind_d2 < 0.0060F;
                 if (blind) rgb = {0.0F, 0.0F, 0.0F};
 
+                const auto p = static_cast<std::size_t>(y) * rside + x;
+                const float optical_l = clamp01(0.381F * rgb.r + 0.578F * rgb.g + 0.041F * rgb.b);
+                const float optical_m = clamp01(0.197F * rgb.r + 0.724F * rgb.g + 0.079F * rgb.b);
+                const float optical_s = clamp01(0.024F * rgb.r + 0.129F * rgb.g + 0.847F * rgb.b);
+                structural_lum[eye][p] = 0.50F * (optical_l + optical_m);
+                structural_rg[eye][p] = optical_l - optical_m;
+                structural_by[eye][p] = optical_s - 0.50F * (optical_l + optical_m);
+
                 rgb.r = clamp01(rgb.r * pupil_gain_);
                 rgb.g = clamp01(rgb.g * pupil_gain_);
                 rgb.b = clamp01(rgb.b * pupil_gain_);
@@ -338,7 +350,6 @@ VisionResult VisionSystem::process_stereo(const RgbFrame& left,
                 ++frame_luminance_count;
 
                 const auto ri = receptor_index(eye, x, y);
-                const auto p = static_cast<std::size_t>(y) * rside + x;
                 old_lum[eye][p] = previous_luminance_[ri];
                 auto& adapt = adaptation_[ri];
                 adapt = 0.988F * adapt + 0.012F * raw_lum;
@@ -425,18 +436,36 @@ VisionResult VisionSystem::process_stereo(const RgbFrame& left,
                 const int surround_r = 5 + static_cast<int>(6.0F * gecc);
                 const float center_lum = mean_at(lum_plane[eye], cx, cy, center_r);
                 const float surround_lum = mean_at(lum_plane[eye], cx, cy, surround_r);
+                const float structural_center_lum = mean_at(structural_lum[eye], cx, cy, center_r);
+                const float structural_surround_lum = mean_at(structural_lum[eye], cx, cy, surround_r);
                 const float prev_center = mean_at(old_lum[eye], cx, cy, center_r);
                 const float prev_surround = mean_at(old_lum[eye], cx, cy, surround_r);
                 const float temporal = (center_lum - prev_center) -
                                        0.30F * (surround_lum - prev_surround);
-                const float lum_drive = 2.20F * (center_lum - surround_lum) +
-                                        0.30F * temporal;
-                const float center_rg = mean_at(rg, cx, cy, center_r);
-                const float surround_rg = mean_at(rg, cx, cy, surround_r);
-                const float center_by = mean_at(by, cx, cy, center_r);
-                const float surround_by = mean_at(by, cx, cy, surround_r);
-                const float rg_drive = 2.35F * (center_rg - 0.35F * surround_rg);
-                const float by_drive = 2.20F * (center_by - 0.30F * surround_by);
+                // Sustained luminance structure must not inherit either the
+                // previous world location or its receptor-local gain history.
+                // A Weber-like center/surround ratio suppresses common gain
+                // changes while retaining local edge polarity and strength.
+                const float lum_den = 0.055F +
+                    0.5F * (structural_center_lum + structural_surround_lum);
+                const float lum_drive = 1.18F *
+                    ((structural_center_lum - structural_surround_lum) / lum_den);
+                const float center_rg = mean_at(structural_rg[eye], cx, cy, center_r);
+                const float surround_rg = mean_at(structural_rg[eye], cx, cy, surround_r);
+                const float center_by = mean_at(structural_by[eye], cx, cy, center_r);
+                const float surround_by = mean_at(structural_by[eye], cx, cy, surround_r);
+                // Chromatic opponent cells also use divisive local gain
+                // control. The denominator is achromatic, so actual RG/BY
+                // polarity remains available while receptor gain history is
+                // suppressed across saccades.
+                const float rg_den = 0.075F + structural_center_lum +
+                                     0.35F * structural_surround_lum;
+                const float by_den = 0.075F + structural_center_lum +
+                                     0.30F * structural_surround_lum;
+                const float rg_drive = 1.18F *
+                    ((center_rg - 0.35F * surround_rg) / rg_den);
+                const float by_drive = 1.12F *
+                    ((center_by - 0.30F * surround_by) / by_den);
                 const float motion_drive = 3.15F * temporal;
                 const std::array<float, 8> responses{
                     response_curve(lum_drive), response_curve(-lum_drive),

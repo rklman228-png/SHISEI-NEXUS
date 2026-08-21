@@ -45,6 +45,10 @@ public:
     void clear() { episodes_.clear(); }
     [[nodiscard]] std::size_t size() const noexcept { return episodes_.size(); }
     [[nodiscard]] const std::vector<Episode>& episodes() const noexcept { return episodes_; }
+    [[nodiscard]] std::uint16_t max_engram() const noexcept { return max_engram_; }
+    void expand_engram_limit(std::uint16_t limit) noexcept {
+        max_engram_ = std::max(max_engram_, std::max<std::uint16_t>(8U, limit));
+    }
     void restore(std::vector<Episode> episodes) { episodes_ = std::move(episodes); }
 
     // Compatibility overload for non-temporal synthetic/test events.
