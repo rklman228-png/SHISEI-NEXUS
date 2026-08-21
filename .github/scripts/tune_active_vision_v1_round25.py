@@ -169,4 +169,4 @@ s = s.replace("assert(t.scan_cue_cells.size() == 1'344U);",
               "assert(t.scan_cue_cells.size() > 900U && t.scan_cue_cells.size() <= 1'200U);")
 s = s.replace("assert(a.cue.size() == 1'344U);",
               "assert(a.cue.size() > 900U && a.cue.size() <= 1'200U);")
-p.write_text(s)
+t.write_text(s)
