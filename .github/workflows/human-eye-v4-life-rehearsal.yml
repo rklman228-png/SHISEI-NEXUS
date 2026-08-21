@@ -147,16 +147,16 @@ jobs:
           new_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
           test "$new_sha" != "$old_sha"
 
-          cat >> /tmp/shisei-life/JOURNAL.md <<EOF
-
-## Developmental growth — 2026-08-21
-- Existing lived core preserved: neuron IDs 0..99999 and the original 100M-synapse prefix were not renumbered or regenerated.
-- Brain expanded from 100000 to 200000 neurons and from 100M to 200M synapses by append-only developmental growth.
-- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.
-- Checkpoint migrated to SHISEI12 with deterministic growth lineage.
-- Pre-growth checkpoint SHA-256: ${old_sha}
-- Post-growth checkpoint SHA-256: ${new_sha}
-EOF
+          {
+            echo
+            echo '## Developmental growth — 2026-08-21'
+            echo '- Existing lived core preserved: neuron IDs 0..99999 and the original 100M-synapse prefix were not renumbered or regenerated.'
+            echo '- Brain expanded from 100000 to 200000 neurons and from 100M to 200M synapses by append-only developmental growth.'
+            echo '- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.'
+            echo '- Checkpoint migrated to SHISEI12 with deterministic growth lineage.'
+            echo "- Pre-growth checkpoint SHA-256: $old_sha"
+            echo "- Post-growth checkpoint SHA-256: $new_sha"
+          } >> /tmp/shisei-life/JOURNAL.md
 
           git -C /tmp/shisei-life config user.name 'Shisei Life Keeper'
           git -C /tmp/shisei-life config user.email 'shisei-life@users.noreply.github.com'
