@@ -44,9 +44,9 @@ else:
 
     std::uint32_t code0 = cfg_.neurons;
     for (const auto& stage : growth_stages_) {
-        if (stage.old_neurons < code_min_begin || stage.new_neurons < stage.old_neurons) continue;
-        if (stage.new_neurons - stage.old_neurons < code_cells) continue;
-        code0 = stage.old_neurons;
+        if (stage.from_neurons < code_min_begin || stage.to_neurons < stage.from_neurons) continue;
+        if (stage.to_neurons - stage.from_neurons < code_cells) continue;
+        code0 = stage.from_neurons;
         break;
     }
     const bool population_code_enabled =
