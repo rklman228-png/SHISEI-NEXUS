@@ -7,6 +7,7 @@ on:
       - .github/scripts/apply_visual_detail_v2.py
       - .github/scripts/diagnose_visual_detail_v2.py
       - .github/scripts/tune_visual_detail_v2_round3.py
+      - .github/scripts/tune_visual_detail_v2_round4.py
       - .github/workflows/visual_detail_v2_validate.yml
   pull_request:
     branches: [main]
@@ -34,6 +35,9 @@ jobs:
           fi
           if ! grep -q 'kStableFeatureChannels' src/brain_core.cpp; then
             python3 .github/scripts/tune_visual_detail_v2_round3.py
+          fi
+          if ! grep -q 'kStableFeatureChannels = 16U' src/brain_core.cpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round4.py
           fi
       - name: Build, test, benchmark and persist report
         shell: bash
