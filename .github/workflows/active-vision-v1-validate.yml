@@ -36,7 +36,7 @@ jobs:
           python3 .github/scripts/tune_active_vision_v1_round13.py
           python3 .github/scripts/diagnose_active_vision_v1_round14.py
           python3 .github/scripts/diagnose_active_vision_v1_round12.py
-          python3 .github/scripts/diagnose_active_vision_v1_round15.py
+          python3 .github/scripts/diagnose_active_vision_v1_round16.py
           git diff --check
 
       - name: Build and run full regression suite
