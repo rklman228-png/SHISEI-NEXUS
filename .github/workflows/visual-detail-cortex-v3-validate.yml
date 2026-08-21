@@ -1,0 +1,78 @@
+name: Visual Detail Cortex v3 validation
+
+on:
+  push:
+    branches: [visual-detail-cortex-v3]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  validate-detail-cortex:
+    if: github.event_name == 'push' || github.head_ref == 'visual-detail-cortex-v3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: visual-detail-cortex-v3
+          fetch-depth: 1
+
+      - name: Materialize v3 candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -f src/visual_detail_cortex.cpp; then
+            python3 .github/scripts/apply_visual_detail_cortex_v3.py
+          fi
+          python3 .github/scripts/tune_visual_detail_cortex_v3_round1.py
+
+      - name: Build and run regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vd3 -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+          cmake --build build-vd3 --parallel 2
+          ctest --test-dir build-vd3 --output-on-failure
+          ./build-vd3/shisei_visual_detail_v3 | tee /tmp/visual-detail-v3.log
+
+      - name: Rehearse real canonical life at 250k read-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/life-200k.chk
+          before=$(sha256sum /tmp/life-200k.chk | awk '{print $1}')
+          test "$before" = "044d5c39814c3438e4289ce6a4f42e6553fc79c990c684dcebb1f543f0ff4ff5"
+
+          /usr/bin/time -v ./build-vd3/shisei_growth_probe /tmp/life-200k.chk /tmp/life-250k.chk 250000 \
+            > /tmp/grow-250.log 2> /tmp/grow-250.time
+          cat /tmp/grow-250.log
+          grep 'Maximum resident set size' /tmp/grow-250.time
+          grep 'Elapsed (wall clock) time' /tmp/grow-250.time
+          grep -q 'grown old_neurons=200000 new_neurons=250000 synapses=250000000 motor_anchor=95904 memories=82 subjective_ms=1268515' /tmp/grow-250.log
+          grep -q 'reloaded neurons=250000 stages=2 memories=82 subjective_ms=1268515' /tmp/grow-250.log
+
+          ./build-vd3/shisei_visual_detail_v3_probe /tmp/life-250k.chk | tee /tmp/life-250k-probe.log
+          grep -q 'neurons=250000 growth_base=100000 growth_stages=2 detail_enabled=1 detail_begin=100000 detail_end=238240 memories=82 subjective_ms=1268515' /tmp/life-250k-probe.log
+
+          after=$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')
+          test "$before" = "$after"
+          echo canonical_unchanged=true
+
+      - name: Persist materialized implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'Shisei Development Builder'
+          git config user.email 'shisei-vision@users.noreply.github.com'
+          git add -- include/shisei/brain.hpp src/brain_core.cpp src/brain_experience.cpp \
+            src/visual_detail_cortex.cpp src/visual_detail_v3_probe.cpp \
+            tests/visual_detail_v3.cpp CMakeLists.txt
+          git diff --cached --check
+          if ! git diff --cached --quiet; then
+            git commit -m 'Visual Detail Cortex v3: use appended neurons for fine vision'
+            git push origin HEAD:refs/heads/visual-detail-cortex-v3
+          fi
