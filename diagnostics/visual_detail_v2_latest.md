@@ -1,6 +1,6 @@
 # Visual Detail Cortex v2 validation
 
-source_parent=8efaa5b1e3d232407167d5d2206654658c1c7e5f
+source_parent=14c864bdf17c25124d7ecadd8c027a9bf25bf8e4
 
 test_rc=8
 ```
@@ -9,13 +9,13 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  1: shisei_smoke
  1/13 Test  #1: shisei_smoke .....................   Passed    0.02 sec
       Start  2: shisei_development
- 2/13 Test  #2: shisei_development ...............   Passed    0.60 sec
+ 2/13 Test  #2: shisei_development ...............   Passed    0.69 sec
       Start  3: shisei_sensorimotor
  3/13 Test  #3: shisei_sensorimotor ..............   Passed    0.01 sec
       Start  4: shisei_sensorimotor_scale
  4/13 Test  #4: shisei_sensorimotor_scale ........   Passed    0.04 sec
       Start  5: shisei_motor_repertoire
- 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    0.51 sec
+ 5/13 Test  #5: shisei_motor_repertoire ..........   Passed    1.47 sec
       Start  6: shisei_episodic_binding
  6/13 Test  #6: shisei_episodic_binding ..........   Passed    0.00 sec
       Start  7: shisei_temporal_episode
@@ -23,23 +23,23 @@ Test project /home/runner/work/qwenfor/qwenfor/build-vd2
       Start  8: shisei_interference_recall
  8/13 Test  #8: shisei_interference_recall .......   Passed    0.00 sec
       Start  9: shisei_vision
- 9/13 Test  #9: shisei_vision ....................   Passed    0.29 sec
+ 9/13 Test  #9: shisei_vision ....................   Passed    0.25 sec
       Start 10: shisei_vision_state
-10/13 Test #10: shisei_vision_state ..............   Passed    0.04 sec
+10/13 Test #10: shisei_vision_state ..............   Passed    0.03 sec
       Start 11: shisei_vision_v4
-11/13 Test #11: shisei_vision_v4 .................   Passed    0.30 sec
+11/13 Test #11: shisei_vision_v4 .................   Passed    0.24 sec
       Start 12: shisei_early_visual_cortex
-12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.35 sec
+12/13 Test #12: shisei_early_visual_cortex .......   Passed    1.09 sec
       Start 13: shisei_visual_detail_v2
-13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  13.76 sec
-face_prediction same_error=312.507 twin_error=315.559 same_mismatch=437 twin_mismatch=433
-diff_prediction control_cells=440 control_clusters=3 control_energy=1028.01 changed_cells=487 changed_clusters=2 changed_energy=1111.3 spikes=974
-shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:100: int main(): Assertion `twin_error > same_error*1.12F + 2.0F' failed.
+13/13 Test #13: shisei_visual_detail_v2 ..........Subprocess aborted***Exception:  16.34 sec
+face_prediction same_error=1337.33 twin_error=1365.16 same_fine=929.247 twin_fine=955.337 same_mismatch=173 twin_mismatch=168
+diff_prediction control_cells=78 control_clusters=20 control_energy=1119.79 control_fine=734.199 changed_cells=90 changed_clusters=17 changed_energy=1211.91 changed_fine=794.127 spikes=62
+shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:102: int main(): Assertion `twin_fine > same_fine*1.10F + 1.0F' failed.
 
 
 92% tests passed, 1 tests failed out of 13
 
-Total Test time (real) =  17.36 sec
+Total Test time (real) =  20.26 sec
 
 The following tests FAILED:
 	 13 - shisei_visual_detail_v2 (Subprocess aborted)
@@ -85,9 +85,9 @@ Errors while running CTest
 [ 62%] Built target shisei_sensorimotor_scale
 [ 64%] Building CXX object CMakeFiles/shisei_episodic_binding.dir/tests/episodic_binding.cpp.o
 [ 66%] Linking CXX executable shisei_motor_repertoire
-[ 66%] Built target shisei_motor_repertoire
-[ 68%] Building CXX object CMakeFiles/shisei_temporal_episode.dir/tests/temporal_episode.cpp.o
-[ 71%] Linking CXX executable shisei_episodic_binding
+[ 68%] Linking CXX executable shisei_episodic_binding
+[ 68%] Built target shisei_motor_repertoire
+[ 71%] Building CXX object CMakeFiles/shisei_temporal_episode.dir/tests/temporal_episode.cpp.o
 [ 71%] Built target shisei_episodic_binding
 [ 73%] Building CXX object CMakeFiles/shisei_interference_recall.dir/tests/interference_recall.cpp.o
 [ 75%] Linking CXX executable shisei_temporal_episode
@@ -115,14 +115,14 @@ Errors while running CTest
 -- Check for working CXX compiler: /usr/bin/c++ - skipped
 -- Detecting CXX compile features
 -- Detecting CXX compile features - done
--- Configuring done (0.3s)
--- Generating done (0.1s)
+-- Configuring done (1.9s)
+-- Generating done (0.0s)
 -- Build files have been written to: /home/runner/work/qwenfor/qwenfor/build-vd2
 ```
 
 ## Fine-detail benchmark
-face_prediction same_error=312.507 twin_error=315.559 same_mismatch=437 twin_mismatch=433
-diff_prediction control_cells=440 control_clusters=3 control_energy=1028.01 changed_cells=487 changed_clusters=2 changed_energy=1111.3 spikes=974
-shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:100: int main(): Assertion `twin_error > same_error*1.12F + 2.0F' failed.
+face_prediction same_error=1337.33 twin_error=1365.16 same_fine=929.247 twin_fine=955.337 same_mismatch=173 twin_mismatch=168
+diff_prediction control_cells=78 control_clusters=20 control_energy=1119.79 control_fine=734.199 changed_cells=90 changed_clusters=17 changed_energy=1211.91 changed_fine=794.127 spikes=62
+shisei_visual_detail_v2: /home/runner/work/qwenfor/qwenfor/tests/visual_detail_v2.cpp:102: int main(): Assertion `twin_fine > same_fine*1.10F + 1.0F' failed.
 
 final_rc=8
