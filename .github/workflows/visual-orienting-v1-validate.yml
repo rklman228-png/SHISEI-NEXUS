@@ -3,6 +3,8 @@ name: Visual Orienting Attention v1 validation
 on:
   push:
     branches: [visual-orienting-attention-v1]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: write
@@ -13,6 +15,7 @@ concurrency:
 
 jobs:
   validate-and-materialize:
+    if: github.event_name == 'push' || github.head_ref == 'visual-orienting-attention-v1'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -58,6 +61,7 @@ jobs:
           echo canonical_unchanged=true
 
       - name: Persist validated source and remove development scaffolding
+        if: github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
