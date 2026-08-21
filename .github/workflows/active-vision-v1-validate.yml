@@ -25,16 +25,13 @@ jobs:
           ref: active-vision-v1-multifixation
           fetch-depth: 1
 
-      - name: Materialize Active Vision v1
+      - name: Apply current Active Vision tuning
         shell: bash
         run: |
           set -euo pipefail
-          python3 .github/scripts/apply_active_vision_v1.py
-          python3 .github/scripts/tune_active_vision_v1_round1.py
-          python3 .github/scripts/tune_active_vision_v1_round2.py
-          python3 .github/scripts/tune_active_vision_v1_round3.py
-          python3 .github/scripts/tune_active_vision_v1_round4.py
-          python3 .github/scripts/tune_active_vision_v1_round5.py
+          # Rounds 1-5 are already materialized in the feature branch runtime.
+          # Replaying historical patch scripts against the materialized source is
+          # intentionally avoided; only the current not-yet-persisted tuning runs.
           python3 .github/scripts/tune_active_vision_v1_round6.py
           git diff --check
 
@@ -71,7 +68,7 @@ jobs:
             src/visual_detail_cortex.cpp tests/active_vision.cpp
           git diff --cached --check
           if ! git diff --cached --quiet; then
-            git commit -m 'Active Vision v1: bind multifixation world trace to memory'
+            git commit -m 'Active Vision v1: stabilize trans-saccadic local structure'
             git pull --rebase origin active-vision-v1-multifixation
             git push origin HEAD:refs/heads/active-vision-v1-multifixation
           fi
