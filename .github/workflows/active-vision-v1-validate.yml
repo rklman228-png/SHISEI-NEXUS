@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: active-vision-v1-${{ github.ref }}
@@ -25,14 +25,11 @@ jobs:
           ref: active-vision-v1-multifixation
           fetch-depth: 1
 
-      - name: Apply current Active Vision tuning
+      - name: Add round8 diagnostics
         shell: bash
         run: |
           set -euo pipefail
-          # Rounds 1-5 are already materialized in the feature branch runtime.
-          # Round 6 was diagnostic and is intentionally superseded by the
-          # append-only population code in round 7.
-          python3 .github/scripts/tune_active_vision_v1_round7.py
+          python3 .github/scripts/diagnose_active_vision_v1_round8.py
           git diff --check
 
       - name: Build and run full regression suite
@@ -56,19 +53,3 @@ jobs:
           grep -q 'neurons=250000 growth_base=100000 growth_stages=2 detail_enabled=1 detail_begin=100000 detail_end=238240 memories=82 subjective_ms=1268515' /tmp/life-active-vision-probe.log
           test "$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')" = "41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240"
           echo canonical_unchanged=true
-
-      - name: Persist validated implementation
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name 'Shisei Development Builder'
-          git config user.email 'shisei-vision@users.noreply.github.com'
-          git add -- CMakeLists.txt include/shisei/brain.hpp src/brain_experience.cpp \
-            src/visual_detail_cortex.cpp tests/active_vision.cpp
-          git diff --cached --check
-          if ! git diff --cached --quiet; then
-            git commit -m 'Active Vision v1: append stable visual population code'
-            git pull --rebase origin active-vision-v1-multifixation
-            git push origin HEAD:refs/heads/active-vision-v1-multifixation
-          fi
