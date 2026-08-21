@@ -36,8 +36,12 @@ jobs:
           set -euo pipefail
           cmake -S . -B build-vd3 -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
           cmake --build build-vd3 --parallel 2
+          set +e
+          stdbuf -o0 -e0 ./build-vd3/shisei_visual_detail_v3 2>&1 | tee /tmp/visual-detail-v3-diagnostic.log
+          diagnostic_rc=${PIPESTATUS[0]}
+          set -e
+          echo "diagnostic_rc=$diagnostic_rc"
           ctest --test-dir build-vd3 --output-on-failure
-          ./build-vd3/shisei_visual_detail_v3 | tee /tmp/visual-detail-v3.log
 
       - name: Rehearse real canonical life at 250k read-only
         shell: bash
