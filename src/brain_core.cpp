@@ -214,23 +214,17 @@ void Brain::propagate_simple_to_complex(std::uint32_t neuron) {
     const int cx = static_cast<int>(x / 2U);
     const int cy = static_cast<int>(y / 2U);
 
-    // Neighbouring simple cells of the same orientation converge on overlapping
-    // complex-cell pools. The shared branch creates limited position tolerance
-    // while preserving orientation and local spatial structure.
-    for (int oy = -1; oy <= 1; ++oy) {
-        for (int ox = -1; ox <= 1; ++ox) {
-            const int tx = cx + ox;
-            const int ty = cy + oy;
-            if (tx < 0 || ty < 0 || tx >= static_cast<int>(kComplexSide) ||
-                ty >= static_cast<int>(kComplexSide)) continue;
-            const auto target = complex_begin(cfg_) + ori * kComplexPlane +
-                static_cast<std::uint32_t>(ty) * kComplexSide + static_cast<std::uint32_t>(tx);
-            const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;
-            const auto branch = static_cast<std::uint16_t>((ori * 7U) % cfg_.dendrites_per_neuron);
-            dendrite_v_[base + branch] += (ox == 0 && oy == 0) ? 0.62F : 0.30F;
-            activate(target);
-        }
-    }
+    // The 48x48 -> 24x24 reduction already pools a local 2x2 group of
+    // same-orientation simple cells into one complex cell. That is the compact
+    // model's phase/position tolerance. Do not dilate each event into another
+    // 3x3 complex neighbourhood: that second pooling stage destroys fine
+    // retinotopic differences in dense scenes.
+    const auto target = complex_begin(cfg_) + ori * kComplexPlane +
+        static_cast<std::uint32_t>(cy) * kComplexSide + static_cast<std::uint32_t>(cx);
+    const auto base = static_cast<std::size_t>(target) * cfg_.dendrites_per_neuron;
+    const auto branch = static_cast<std::uint16_t>((ori * 7U) % cfg_.dendrites_per_neuron);
+    dendrite_v_[base + branch] += 0.62F;
+    activate(target);
 }
 
 void Brain::project_visual_afferent(const RetinalSpike& spike) {
@@ -397,10 +391,16 @@ void Brain::grow_to(std::uint32_t target_neurons) {
 
     BrainConfig next = cfg_;
     next.neurons = target_neurons;
+    constexpr std::uint32_t kDevelopedEngramCeiling = 1536U;
+    const auto developmental_engram = std::min<std::uint32_t>(
+        kDevelopedEngramCeiling,
+        std::max<std::uint32_t>(cfg_.memory_engram_neurons, target_neurons / 160U));
+    next.memory_engram_neurons = static_cast<std::uint16_t>(developmental_engram);
     const std::uint64_t seed = maintenance_rng_.next() ^
         (static_cast<std::uint64_t>(old_neurons) << 32U) ^ target_neurons ^ 0x47524F575448ULL;
     network_.grow_to(next, seed);
     cfg_ = next;
+    memory_.expand_engram_limit(cfg_.memory_engram_neurons);
 
     soma_v_.resize(cfg_.neurons, -65.0F);
     adaptation_.resize(cfg_.neurons, 0.0F);

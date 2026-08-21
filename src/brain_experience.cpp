@@ -156,15 +156,24 @@ VisionResult Brain::present_visual_stereo_frame(const RgbFrame& left,
     // can spike and become part of the ongoing experience trace.
     if (finalize_visual_detail_frame()) think(2);
 
-    auto recalled = memory_.recall(clock_.now_ms(), result.active_afferents);
+    // Prefer the gaze-stable multi-fixation cortical cue for new visual
+    // memories. Legacy retinal cues remain a compatibility fallback so Shisei
+    // can still retrieve experiences lived before Active Vision v1 existed.
+    const auto& scan_cue = early_vision_telemetry_.scan_cue_cells;
+    Recall recalled;
+    if (!scan_cue.empty()) recalled = memory_.recall(clock_.now_ms(), scan_cue);
+    if (!recalled.episode) recalled = memory_.recall(clock_.now_ms(), result.active_afferents);
     if (!recalled.episode && high_res && !legacy.active_afferents.empty()) {
         recalled = memory_.recall(clock_.now_ms(), legacy.active_afferents);
     }
+    early_vision_telemetry_.visual_recall_hit = recalled.episode != nullptr;
+    early_vision_telemetry_.visual_recall_similarity = recalled.similarity;
     if (recalled.episode) {
         replay_episode(*recalled.episode, 3.0F, recalled.matched_offset_ms);
         think(8);
     }
-    remember_experience(result.active_afferents);
+    if (!scan_cue.empty()) remember_experience(scan_cue);
+    else remember_experience(result.active_afferents);
     recording_experience_ = false;
     return result;
 }
