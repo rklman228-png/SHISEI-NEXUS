@@ -5,6 +5,7 @@ on:
     branches: [developmental-growth-v1]
     paths:
       - .github/scripts/apply_developmental_growth_v1.py
+      - .github/scripts/fix_developmental_growth_v1_round2.py
       - .github/workflows/developmental_growth_v1_validate.yml
       - include/shisei/**
       - src/**
@@ -31,6 +32,7 @@ jobs:
           if ! grep -q 'growth_base_neurons_' include/shisei/brain.hpp; then
             python3 .github/scripts/apply_developmental_growth_v1.py
           fi
+          python3 .github/scripts/fix_developmental_growth_v1_round2.py
       - name: Build and run active regressions
         run: |
           cmake -S . -B build-growth -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
