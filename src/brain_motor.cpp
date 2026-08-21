@@ -22,14 +22,16 @@ constexpr float kSaccadeStep = 0.055F;
 } // namespace
 
 std::uint32_t Brain::motor_begin() const noexcept {
+    if (motor_begin_anchor_ != std::numeric_limits<std::uint32_t>::max() &&
+        motor_begin_anchor_ < cfg_.neurons) return motor_begin_anchor_;
     const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
     return cfg_.neurons - count;
 }
 
 std::pair<std::uint32_t, std::uint32_t>
 Brain::motor_channel(unsigned char byte) const noexcept {
-    const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
     const auto begin = motor_begin();
+    const auto count = begin < cfg_.neurons ? std::min(cfg_.motor_neurons, cfg_.neurons - begin) : 0U;
     if (count == 0) return {begin, begin};
 
     if (count < 256U) {
@@ -39,7 +41,7 @@ Brain::motor_channel(unsigned char byte) const noexcept {
 
     auto first = begin + (static_cast<std::uint32_t>(byte) * count) / 256U;
     auto last = begin + ((static_cast<std::uint32_t>(byte) + 1U) * count) / 256U;
-    if (last <= first) last = std::min(cfg_.neurons, first + 1U);
+    if (last <= first) last = std::min(begin + count, first + 1U);
     return {first, last};
 }
 
@@ -86,10 +88,11 @@ void Brain::observe_motor_spike(std::uint32_t neuron) {
     observe_oculomotor_spike(neuron);
 
     if (sleeping_) return;
-    const auto count = std::min(cfg_.motor_neurons, cfg_.neurons);
-    if (count == 0) return;
     const auto begin = motor_begin();
-    if (neuron < begin || neuron >= cfg_.neurons) return;
+    const auto count = begin < cfg_.neurons ? std::min(cfg_.motor_neurons, cfg_.neurons - begin) : 0U;
+    if (count == 0) return;
+    const auto end = begin + count;
+    if (neuron < begin || neuron >= end) return;
 
     const auto relative = neuron - begin;
     const auto byte = count < 256U

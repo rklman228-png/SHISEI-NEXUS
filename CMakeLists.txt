@@ -37,6 +37,8 @@ add_executable(shisei_percept_probe src/percept_probe.cpp)
 target_link_libraries(shisei_percept_probe PRIVATE shisei_core)
 add_executable(shisei_vision_v4_probe src/vision_v4_probe.cpp)
 target_link_libraries(shisei_vision_v4_probe PRIVATE shisei_core)
+add_executable(shisei_growth_probe src/growth_probe.cpp)
+target_link_libraries(shisei_growth_probe PRIVATE shisei_core)
 
 if(SHISEI_ENABLE_HIP)
     message(STATUS "HIP backend sources are present in gpu/. Build them with AMD HIP SDK/hipcc and link against shisei_core.")
@@ -44,7 +46,7 @@ endif()
 
 if(SHISEI_BUILD_TESTS)
     enable_testing()
-    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4 early_visual_cortex)
+    foreach(test_name smoke development sensorimotor sensorimotor_scale motor_repertoire episodic_binding temporal_episode interference_recall vision vision_state vision_v4 early_visual_cortex developmental_growth)
         add_executable(shisei_${test_name} tests/${test_name}.cpp)
         target_link_libraries(shisei_${test_name} PRIVATE shisei_core)
         # Regression tests intentionally use assert(). Release builds define

@@ -15,10 +15,12 @@ constexpr std::array<char, 8> kMagicV8{'S','H','I','S','E','I','0','8'};
 constexpr std::array<char, 8> kMagicV9{'S','H','I','S','E','I','0','9'};
 constexpr std::array<char, 8> kMagicV10{'S','H','I','S','E','I','1','0'};
 constexpr std::array<char, 8> kMagicV11{'S','H','I','S','E','I','1','1'};
+constexpr std::array<char, 8> kMagicV12{'S','H','I','S','E','I','1','2'};
 constexpr std::uint32_t kVersionV8 = 8;
 constexpr std::uint32_t kVersionV9 = 9;
 constexpr std::uint32_t kVersionV10 = 10;
 constexpr std::uint32_t kVersionV11 = 11;
+constexpr std::uint32_t kVersionV12 = 12;
 
 template <class T>
 void wp(std::ostream& o, const T& v) {
@@ -186,9 +188,16 @@ void Brain::save_checkpoint(const std::filesystem::path& path) const {
     std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
     if (!o) throw std::runtime_error("cannot open checkpoint temp");
 
-    o.write(kMagicV11.data(), static_cast<std::streamsize>(kMagicV11.size()));
-    wp(o, kVersionV11);
+    o.write(kMagicV12.data(), static_cast<std::streamsize>(kMagicV12.size()));
+    wp(o, kVersionV12);
     wc(o, cfg_);
+    const auto saved_motor_begin = motor_begin();
+    wp(o, saved_motor_begin);
+    wp(o, growth_base_neurons_ ? growth_base_neurons_ : cfg_.neurons);
+    wp(o, static_cast<std::uint32_t>(growth_stages_.size()));
+    for (const auto& stage : growth_stages_) {
+        wp(o, stage.from_neurons); wp(o, stage.to_neurons); wp(o, stage.seed);
+    }
     wp(o, clock_.now_ms());
     wp(o, clock_.training_speed());
     wstats(o, stats_);
@@ -313,12 +322,41 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     const bool is_v9 = magic == kMagicV9 && version == kVersionV9;
     const bool is_v10 = magic == kMagicV10 && version == kVersionV10;
     const bool is_v11 = magic == kMagicV11 && version == kVersionV11;
-    const bool has_temporal_state = is_v9 || is_v10 || is_v11;
-    if (!is_v8 && !is_v9 && !is_v10 && !is_v11) {
+    const bool is_v12 = magic == kMagicV12 && version == kVersionV12;
+    const bool has_temporal_state = is_v9 || is_v10 || is_v11 || is_v12;
+    if (!is_v8 && !is_v9 && !is_v10 && !is_v11 && !is_v12) {
         throw std::runtime_error("unsupported Shisei checkpoint version");
     }
 
     const auto c = rc(i);
+    std::uint32_t saved_motor_begin = c.neurons - std::min(c.motor_neurons, c.neurons);
+    std::uint32_t growth_base = c.neurons;
+    std::vector<GrowthStage> growth_stages;
+    if (is_v12) {
+        saved_motor_begin = rp<std::uint32_t>(i);
+        growth_base = rp<std::uint32_t>(i);
+        const auto gn = rp<std::uint32_t>(i);
+        if (gn > 1024U || growth_base == 0U || growth_base > c.neurons ||
+            saved_motor_begin >= c.neurons || saved_motor_begin + c.motor_neurons > c.neurons) {
+            throw std::runtime_error("checkpoint growth anatomy invalid");
+        }
+        growth_stages.reserve(gn);
+        auto expected_from = growth_base;
+        for (std::uint32_t g = 0; g < gn; ++g) {
+            GrowthStage stage;
+            stage.from_neurons = rp<std::uint32_t>(i);
+            stage.to_neurons = rp<std::uint32_t>(i);
+            stage.seed = rp<std::uint64_t>(i);
+            if (stage.from_neurons != expected_from || stage.to_neurons <= stage.from_neurons ||
+                stage.to_neurons > c.neurons) throw std::runtime_error("bad growth lineage");
+            expected_from = stage.to_neurons;
+            growth_stages.push_back(stage);
+        }
+        if ((!growth_stages.empty() && growth_stages.back().to_neurons != c.neurons) ||
+            (growth_stages.empty() && growth_base != c.neurons)) {
+            throw std::runtime_error("incomplete growth lineage");
+        }
+    }
     const auto t = rp<std::uint64_t>(i);
     const auto speed = rp<double>(i);
     const auto st = rstats(i);
@@ -449,7 +487,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
         e.salience = rp<float>(i);
         e.recalls = rp<std::uint32_t>(i);
         e.cue = rv<std::uint32_t>(i, c.memory_engram_neurons);
-        if (is_v10 || is_v11) {
+        if (is_v10 || is_v11 || is_v12) {
             e.cue_trace = rv<TimedEngramNode>(
                 i, static_cast<std::uint64_t>(c.memory_engram_neurons) * 4ULL);
         } else {
@@ -484,7 +522,7 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     float gaze_y = 0.5F;
     std::vector<float> retinal_adaptation;
     std::vector<float> retinal_previous;
-    if (is_v11) {
+    if (is_v11 || is_v12) {
         eye_votes = rp<std::array<std::uint16_t, 4>>(i);
         eye_suppress = rp<std::array<std::uint64_t, 4>>(i);
         eye_command = rp<std::array<std::uint64_t, 4>>(i);
@@ -499,7 +537,18 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
     }
 
     cfg_ = c;
-    network_.initialize(cfg_);
+    if (is_v12 && !growth_stages.empty()) {
+        BrainConfig base_cfg = c;
+        base_cfg.neurons = growth_base;
+        network_.initialize(base_cfg);
+        for (const auto& stage : growth_stages) {
+            BrainConfig stage_cfg = c;
+            stage_cfg.neurons = stage.to_neurons;
+            network_.grow_to(stage_cfg, stage.seed);
+        }
+    } else {
+        network_.initialize(cfg_);
+    }
     dirty_edge_bits_.assign((network_.edges().size() + 7U) / 8U, 0);
     dirty_edges_.clear();
     auto& rebuilt_edges = network_.edges_mut();
@@ -513,13 +562,17 @@ void Brain::load_checkpoint(const std::filesystem::path& path) {
         }
     }
 
+    motor_begin_anchor_ = saved_motor_begin;
+    growth_base_neurons_ = growth_base;
+    growth_stages_ = growth_stages;
+
     clock_.restore(t);
     clock_.set_training_speed(speed);
     queue_ = EventQueue(static_cast<std::uint32_t>(sn));
     queue_.restore_slots(std::move(slots));
     text_ = TextCodec(0, std::min({cfg_.text_sensory_neurons, cfg_.sensory_neurons, cfg_.neurons}));
     configure_vision_anatomy();
-    if (is_v11 && !retinal_adaptation.empty()) {
+    if ((is_v11 || is_v12) && !retinal_adaptation.empty()) {
         auto legacy_adaptation = retinal_adaptation;
         auto legacy_previous = retinal_previous;
         vision_.restore_state(gaze_x, gaze_y, std::move(retinal_adaptation), std::move(retinal_previous));
