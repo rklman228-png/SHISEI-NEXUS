@@ -395,3 +395,13 @@
 - Growth lineage now contains two stages: 100k -> 200k -> 250k.
 - Pre-growth checkpoint SHA-256: 044d5c39814c3438e4289ce6a4f42e6553fc79c990c684dcebb1f543f0ff4ff5
 - Post-growth checkpoint SHA-256: 41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240
+
+## Developmental growth — 2026-08-21 — Active Vision v1 population code
+- Existing lived neuron IDs and the prior 250M-synapse prefix were preserved; growth was append-only.
+- Brain expanded from 250000 to 259216 neurons and from 250M to 259.216M synapses.
+- Active Vision v1 population neurons occupy the new developmental range 250000..259215.
+- Visual episodic engram capacity developed to 1536 neurons so distributed visual cues are not truncated.
+- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.
+- Growth lineage is now 100k -> 200k -> 250k -> 259216.
+- Pre-growth checkpoint SHA-256: 41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240
+- Post-growth checkpoint SHA-256: f32b08ec84be03471c5ce4824d86e42ec778ef35a5aec165a5f5d54df859b904
