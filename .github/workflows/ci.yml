@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   cpu-regression:
@@ -44,65 +44,6 @@ jobs:
 
       - name: Rehearse curriculum-free nursery
         run: ./build/shisei_nursery --rehearsal
-
-  canonical-growth-200k:
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.head_ref == 'canonical-growth-run')
-    needs: cpu-regression
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: Build growth probe
-        run: |
-          set -euo pipefail
-          cmake -S . -B build-growth -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
-          cmake --build build-growth --parallel 2 --target shisei_growth_probe
-      - name: Atomically grow canonical life
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
-          base_life=$(git rev-parse origin/life)
-          test "$base_life" = "9a43c2f929dd333f11969130f2234cc3992b56ba"
-          rm -rf /tmp/shisei-life
-          git worktree add --detach /tmp/shisei-life origin/life
-          old_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
-          test "$old_sha" = "f168e8dcf56003a738e9dda1a5c3998e1cf401c95ab3801afaa4668fc8cbc0cc"
-
-          /usr/bin/time -v ./build-growth/shisei_growth_probe \
-            /tmp/shisei-life/state/shisei.chk /tmp/shisei-grown.chk 200000 \
-            > /tmp/growth.log 2> /tmp/growth.time
-          cat /tmp/growth.log
-          cat /tmp/growth.time
-          grep -q 'grown old_neurons=100000 new_neurons=200000 synapses=200000000 motor_anchor=95904 memories=82 subjective_ms=1268515' /tmp/growth.log
-          grep -q 'reloaded neurons=200000 stages=1 memories=82 subjective_ms=1268515' /tmp/growth.log
-
-          cp /tmp/shisei-grown.chk /tmp/shisei-life/state/shisei.chk
-          new_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
-          test "$new_sha" != "$old_sha"
-          cat >> /tmp/shisei-life/JOURNAL.md <<EOF
-
-## Developmental growth — 2026-08-21
-- Existing lived core preserved: neuron IDs 0..99999 and the original 100M-synapse prefix were not renumbered or regenerated.
-- Brain expanded from 100000 to 200000 neurons and from 100M to 200M synapses by append-only developmental growth.
-- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.
-- Checkpoint migrated to SHISEI12 with deterministic growth lineage.
-- Pre-growth checkpoint SHA-256: ${old_sha}
-- Post-growth checkpoint SHA-256: ${new_sha}
-EOF
-          git -C /tmp/shisei-life config user.name 'Shisei Life Keeper'
-          git -C /tmp/shisei-life config user.email 'shisei-life@users.noreply.github.com'
-          git -C /tmp/shisei-life add state/shisei.chk JOURNAL.md
-          git -C /tmp/shisei-life diff --cached --check
-          git -C /tmp/shisei-life commit -m 'Grow Shisei: developmental expansion to 200k neurons'
-          git fetch origin life
-          test "$(git rev-parse origin/life)" = "$base_life"
-          git -C /tmp/shisei-life push origin HEAD:refs/heads/life
-          echo "old_checkpoint_sha256=$old_sha"
-          echo "new_checkpoint_sha256=$new_sha"
-          echo "life_commit=$(git -C /tmp/shisei-life rev-parse HEAD)"
 
   target-checkpoint-rehearsal:
     if: github.event_name == 'pull_request'
@@ -179,12 +120,14 @@ EOF
           set -euo pipefail
           printf 'PRESENCE\nWAIT\t300\nWAIT\t600\n' > /tmp/familiar.tsv
           printf 'SENSE\t0xC01D5EED\nWAIT\t300\nWAIT\t600\n' > /tmp/neutral.tsv
+
           echo '=== familiar A ==='
           ./build/shisei_nursery --session /tmp/familiar-a.chk /tmp/familiar.tsv | tee /tmp/familiar-a.log
           echo '=== neutral control ==='
           ./build/shisei_nursery --session /tmp/neutral.chk /tmp/neutral.tsv | tee /tmp/neutral.log
           echo '=== familiar B ==='
           ./build/shisei_nursery --session /tmp/familiar-b.chk /tmp/familiar.tsv | tee /tmp/familiar-b.log
+
           echo '=== outputs only ==='
           grep '^Shisei:' /tmp/familiar-a.log || true
           grep '^Shisei:' /tmp/neutral.log || true
