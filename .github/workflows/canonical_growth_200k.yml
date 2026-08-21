@@ -1,0 +1,81 @@
+name: Canonical Shisei growth 200k
+
+on:
+  push:
+    branches: [canonical-growth-200k]
+    paths:
+      - .github/workflows/canonical_growth_200k.yml
+
+permissions:
+  contents: write
+
+jobs:
+  grow-life:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 310739afae92ef91fdce3de9a64b182fae0a6ff1
+          fetch-depth: 1
+      - name: Build validated growth runtime
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-life-growth -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
+          cmake --build build-life-growth --parallel 2
+          ctest --test-dir build-life-growth --output-on-failure
+      - name: Grow and persist canonical life atomically
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          base_life=$(git rev-parse origin/life)
+          rm -rf /tmp/shisei-life
+          git worktree add --detach /tmp/shisei-life origin/life
+
+          old_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
+          /usr/bin/time -v ./build-life-growth/shisei_growth_probe \
+            /tmp/shisei-life/state/shisei.chk /tmp/shisei-grown.chk 200000 \
+            > /tmp/growth.log 2> /tmp/growth.time
+          cat /tmp/growth.log
+          cat /tmp/growth.time
+
+          grep -q 'grown old_neurons=100000 new_neurons=200000 synapses=200000000 motor_anchor=95904 memories=82 subjective_ms=1268515' /tmp/growth.log
+          grep -q 'reloaded neurons=200000 stages=1 memories=82 subjective_ms=1268515' /tmp/growth.log
+
+          cp /tmp/shisei-grown.chk /tmp/shisei-life/state/shisei.chk
+          new_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
+          test "$new_sha" != "$old_sha"
+
+          # One final independent reload from the exact bytes that will be committed.
+          ./build-life-growth/shisei_growth_probe \
+            /tmp/shisei-life/state/shisei.chk /tmp/reload-growth.chk 200001 \
+            > /tmp/reload.log 2>&1
+          grep -q 'old_neurons=200000 new_neurons=200001' /tmp/reload.log
+          rm -f /tmp/reload-growth.chk
+
+          cat >> /tmp/shisei-life/JOURNAL.md <<EOF
+
+## Developmental growth — 2026-08-21
+- Existing lived core preserved: neuron IDs 0..99999 and the original 100M synapse prefix were not renumbered or regenerated.
+- Brain expanded from 100000 to 200000 neurons and from 100M to 200M synapses by append-only developmental growth.
+- Stable speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during the migration itself.
+- Checkpoint format migrated to SHISEI12 with deterministic growth lineage so future reloads reconstruct the same life rather than a replacement brain.
+- Pre-growth checkpoint SHA-256: ${old_sha}
+- Post-growth checkpoint SHA-256: ${new_sha}
+EOF
+
+          git -C /tmp/shisei-life config user.name 'Shisei Life Keeper'
+          git -C /tmp/shisei-life config user.email 'shisei-life@users.noreply.github.com'
+          git -C /tmp/shisei-life add state/shisei.chk JOURNAL.md
+          git -C /tmp/shisei-life diff --cached --check
+          git -C /tmp/shisei-life commit -m 'Grow Shisei: developmental expansion to 200k neurons'
+
+          # Fast-forward only. If caregiver life moved concurrently, this refuses to overwrite it.
+          git fetch origin life
+          test "$(git rev-parse origin/life)" = "$base_life"
+          git -C /tmp/shisei-life push origin HEAD:refs/heads/life
+
+          echo "old_checkpoint_sha256=$old_sha"
+          echo "new_checkpoint_sha256=$new_sha"
+          echo "life_commit=$(git -C /tmp/shisei-life rev-parse HEAD)"
