@@ -49,17 +49,17 @@ jobs:
           python3 .github/scripts/tune_active_vision_v1_round26.py
           python3 .github/scripts/tune_active_vision_v1_round27.py
           python3 .github/scripts/tune_active_vision_v1_round28.py
-          python3 .github/scripts/tune_active_vision_v1_round29.py
           python3 .github/scripts/diagnose_active_vision_v1_round30.py
-          python3 .github/scripts/tune_active_vision_v1_round31.py
+          python3 .github/scripts/diagnose_active_vision_v1_round32.py
           git diff --check
 
-      - name: Build and run full regression suite
+      - name: Build and run targeted plus full regression suite
         shell: bash
         run: |
           set -euo pipefail
           cmake -S . -B build-av1 -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON
           cmake --build build-av1 --parallel 2
+          ./build-av1/shisei_early_visual_cortex
           stdbuf -o0 -e0 ./build-av1/shisei_active_vision | tee /tmp/active-vision-v1.log
           ctest --test-dir build-av1 --output-on-failure
 
