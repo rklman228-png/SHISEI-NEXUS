@@ -25,14 +25,15 @@ jobs:
           ref: active-vision-v1-multifixation
           fetch-depth: 1
 
-      - name: Apply local luminance contrast and diagnostics
+      - name: Apply fine-grid active vision and diagnostics
         shell: bash
         run: |
           set -euo pipefail
           python3 .github/scripts/tune_active_vision_v1_round8.py
           python3 .github/scripts/tune_active_vision_v1_round9.py
           python3 .github/scripts/tune_active_vision_v1_round11.py
-          python3 .github/scripts/diagnose_active_vision_v1_round11.py
+          python3 .github/scripts/tune_active_vision_v1_round12.py
+          python3 .github/scripts/diagnose_active_vision_v1_round12.py
           git diff --check
 
       - name: Build and run full regression suite
