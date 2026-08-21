@@ -386,3 +386,12 @@
 - Checkpoint migrated to SHISEI12 with deterministic growth lineage.
 - Pre-growth checkpoint SHA-256: f168e8dcf56003a738e9dda1a5c3998e1cf401c95ab3801afaa4668fc8cbc0cc
 - Post-growth checkpoint SHA-256: 044d5c39814c3438e4289ce6a4f42e6553fc79c990c684dcebb1f543f0ff4ff5
+
+## Developmental growth — 2026-08-21 — Visual Detail Cortex v3
+- Existing lived neuron IDs and the prior 200M-synapse prefix were preserved; growth was append-only.
+- Brain expanded from 200000 to 250000 neurons and from 200M to 250M synapses.
+- Visual Detail Cortex v3 occupies appended developmental neurons 100000..238239.
+- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.
+- Growth lineage now contains two stages: 100k -> 200k -> 250k.
+- Pre-growth checkpoint SHA-256: 044d5c39814c3438e4289ce6a4f42e6553fc79c990c684dcebb1f543f0ff4ff5
+- Post-growth checkpoint SHA-256: 41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240
