@@ -1,5 +1,6 @@
 name: Active Vision v1 validation
 
+# Active Vision v1 branch validation; this second commit intentionally retriggers Actions.
 on:
   push:
     branches: [active-vision-v1-multifixation]
