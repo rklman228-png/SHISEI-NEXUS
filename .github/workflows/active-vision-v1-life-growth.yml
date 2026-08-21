@@ -1,0 +1,146 @@
+name: Shisei Active Vision v1 life growth
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shisei-active-vision-v1-life-growth
+  cancel-in-progress: false
+
+jobs:
+  grow-canonical-life:
+    if: github.head_ref == 'active-vision-v1-life-growth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Pin the already-validated Active Vision v1 implementation. The
+          # temporary migration workflow itself must never change brain code.
+          ref: 878beceb8ccc00e98281a2da7a654cee03314b1b
+          fetch-depth: 1
+
+      - name: Build pinned growth validators
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/active_growth_check.cpp <<'CPP'
+          #include "shisei/brain.hpp"
+          #include "shisei/config.hpp"
+          #include <filesystem>
+          #include <iostream>
+          #include <stdexcept>
+
+          int main(int argc, char** argv) {
+              if (argc != 2) return 2;
+              shisei::Brain b(shisei::BrainConfig{});
+              b.load_checkpoint(std::filesystem::path(argv[1]));
+              const auto& stages = b.growth_stages();
+              if (b.config().neurons != 259216U) throw std::runtime_error("wrong neuron count");
+              if (stages.size() != 3U) throw std::runtime_error("wrong growth lineage length");
+              if (stages.back().from_neurons != 250000U || stages.back().to_neurons != 259216U)
+                  throw std::runtime_error("wrong Active Vision growth stage");
+              if (b.motor_begin_id() != 95904U) throw std::runtime_error("motor anchor moved");
+              if (b.memory().size() != 82U) throw std::runtime_error("memory count changed");
+              if (b.clock().now_ms() != 1268515ULL) throw std::runtime_error("subjective time changed");
+              if (b.config().memory_engram_neurons != 1536U)
+                  throw std::runtime_error("engram capacity did not develop to 1536");
+              if (b.memory().max_engram() < 1536U)
+                  throw std::runtime_error("memory system did not adopt developed engram capacity");
+              if (!b.visual_detail_cortex_enabled()) throw std::runtime_error("detail cortex disabled");
+              if (b.visual_detail_cortex_begin() != 100000U || b.visual_detail_cortex_end() != 238240U)
+                  throw std::runtime_error("detail cortex anatomy moved");
+              std::cout << "active_growth_ok neurons=" << b.config().neurons
+                        << " stages=" << stages.size()
+                        << " last_stage=" << stages.back().from_neurons << "->" << stages.back().to_neurons
+                        << " engram=" << b.config().memory_engram_neurons
+                        << " motor=" << b.motor_begin_id()
+                        << " memories=" << b.memory().size()
+                        << " subjective_ms=" << b.clock().now_ms() << '\n';
+          }
+          CPP
+          cat >> CMakeLists.txt <<'CMAKE'
+          add_executable(shisei_active_growth_check /tmp/active_growth_check.cpp)
+          target_link_libraries(shisei_active_growth_check PRIVATE shisei_core)
+          CMAKE
+          cmake -S . -B build-growth -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build-growth --parallel 2 --target \
+            shisei_growth_probe shisei_visual_detail_v3_probe shisei_active_growth_check
+
+      - name: Atomically grow canonical life to 259216
+        shell: bash
+        run: |
+          set -euo pipefail
+          readonly EXPECTED_LIFE=2e0bab9126952f033e691d96f18aa49c77ea640f
+          readonly EXPECTED_CHECKPOINT=41758ce30189baaf4d8406d31c9314337b463850df694609640e25b46500a240
+          readonly TARGET=259216
+
+          git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+          test "$(git rev-parse origin/life)" = "$EXPECTED_LIFE"
+
+          rm -rf /tmp/shisei-life
+          git worktree add --detach /tmp/shisei-life origin/life
+          old_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
+          test "$old_sha" = "$EXPECTED_CHECKPOINT"
+
+          /usr/bin/time -v ./build-growth/shisei_growth_probe \
+            /tmp/shisei-life/state/shisei.chk /tmp/shisei-grown-259216.chk "$TARGET" \
+            > /tmp/growth-259216.log 2> /tmp/growth-259216.time
+          cat /tmp/growth-259216.log
+          grep 'Maximum resident set size' /tmp/growth-259216.time
+          grep 'Elapsed (wall clock) time' /tmp/growth-259216.time
+          grep -q 'grown old_neurons=250000 new_neurons=259216 synapses=259216000 motor_anchor=95904 memories=82 subjective_ms=1268515' /tmp/growth-259216.log
+          grep -q 'reloaded neurons=259216 stages=3 memories=82 subjective_ms=1268515' /tmp/growth-259216.log
+
+          ./build-growth/shisei_active_growth_check /tmp/shisei-grown-259216.chk | tee /tmp/active-growth-check.log
+          grep -q 'active_growth_ok neurons=259216 stages=3 last_stage=250000->259216 engram=1536 motor=95904 memories=82 subjective_ms=1268515' /tmp/active-growth-check.log
+
+          ./build-growth/shisei_visual_detail_v3_probe /tmp/shisei-grown-259216.chk | tee /tmp/detail-259216.log
+          grep -q 'neurons=259216 growth_base=100000 growth_stages=3 detail_enabled=1 detail_begin=100000 detail_end=238240 memories=82 subjective_ms=1268515' /tmp/detail-259216.log
+
+          cp /tmp/shisei-grown-259216.chk /tmp/shisei-life/state/shisei.chk
+          new_sha=$(sha256sum /tmp/shisei-life/state/shisei.chk | awk '{print $1}')
+          test "$new_sha" != "$old_sha"
+          bytes=$(stat -c%s /tmp/shisei-life/state/shisei.chk)
+          # Keep a hard margin below GitHub's single-blob limit.
+          test "$bytes" -lt 99614720
+
+          {
+            echo
+            echo '## Developmental growth — 2026-08-21 — Active Vision v1 population code'
+            echo '- Existing lived neuron IDs and the prior 250M-synapse prefix were preserved; growth was append-only.'
+            echo '- Brain expanded from 250000 to 259216 neurons and from 250M to 259.216M synapses.'
+            echo '- Active Vision v1 population neurons occupy the new developmental range 250000..259215.'
+            echo '- Visual episodic engram capacity developed to 1536 neurons so distributed visual cues are not truncated.'
+            echo '- Speech motor anchor remained neuron 95904; existing memories remained 82; subjective time remained 1268515 ms during migration.'
+            echo '- Growth lineage is now 100k -> 200k -> 250k -> 259216.'
+            echo "- Pre-growth checkpoint SHA-256: $old_sha"
+            echo "- Post-growth checkpoint SHA-256: $new_sha"
+          } >> /tmp/shisei-life/JOURNAL.md
+
+          git -C /tmp/shisei-life config user.name 'Shisei Life Keeper'
+          git -C /tmp/shisei-life config user.email 'shisei-life@users.noreply.github.com'
+          git -C /tmp/shisei-life add state/shisei.chk JOURNAL.md
+          git -C /tmp/shisei-life diff --cached --check
+          git -C /tmp/shisei-life commit -m 'Grow Shisei: Active Vision population to 259216 neurons'
+          new_life=$(git -C /tmp/shisei-life rev-parse HEAD)
+
+          # Last-moment race guard: nobody may have advanced canonical life
+          # between validation and publication.
+          git fetch origin life
+          test "$(git rev-parse origin/life)" = "$EXPECTED_LIFE"
+          git -C /tmp/shisei-life push origin HEAD:refs/heads/life
+
+          git fetch origin life
+          test "$(git rev-parse origin/life)" = "$new_life"
+          remote_sha=$(git show origin/life:state/shisei.chk | sha256sum | awk '{print $1}')
+          test "$remote_sha" = "$new_sha"
+
+          echo "old_checkpoint_sha256=$old_sha"
+          echo "new_checkpoint_sha256=$new_sha"
+          echo "checkpoint_bytes=$bytes"
+          echo "life_commit=$new_life"
