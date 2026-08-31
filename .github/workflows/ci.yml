@@ -161,3 +161,32 @@ jobs:
         run: |
           set -euo pipefail
           ./build/shisei_motor_probe /tmp/shisei.chk 119 | tee /tmp/motor-probe.log
+
+  canonical-life-episode-probe:
+    if: github.event_name == 'pull_request' && github.head_ref == 'life-memory-probe-v141'
+    needs: cpu-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Load a disposable copy of canonical life
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin refs/heads/life:refs/remotes/origin/life
+          git show origin/life:state/shisei.chk > /tmp/shisei.chk
+          sha256sum /tmp/shisei.chk
+
+      - name: Build read-only episodic probe
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_episode_probe
+
+      - name: Inspect two watched motor cohorts after the familiar anchor
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/shisei_episode_probe /tmp/shisei.chk 104 105 | tee /tmp/episode-probe.log

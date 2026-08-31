@@ -43,6 +43,9 @@ target_link_libraries(shisei_growth_probe PRIVATE shisei_core)
 add_executable(shisei_visual_detail_v3_probe src/visual_detail_v3_probe.cpp)
 target_link_libraries(shisei_visual_detail_v3_probe PRIVATE shisei_core)
 
+add_executable(shisei_episode_probe src/episode_probe.cpp)
+target_link_libraries(shisei_episode_probe PRIVATE shisei_core)
+
 if(SHISEI_ENABLE_HIP)
     message(STATUS "HIP backend sources are present in gpu/. Build them with AMD HIP SDK/hipcc and link against shisei_core.")
 endif()
