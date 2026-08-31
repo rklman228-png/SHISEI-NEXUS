@@ -1,0 +1,139 @@
+name: Visual Detail Cortex v2 validation
+
+on:
+  push:
+    branches: [visual-detail-v2-dev]
+    paths:
+      - .github/scripts/apply_visual_detail_v2.py
+      - .github/scripts/diagnose_visual_detail_v2.py
+      - .github/scripts/tune_visual_detail_v2_round3.py
+      - .github/scripts/tune_visual_detail_v2_round4.py
+      - .github/scripts/tune_visual_detail_v2_round5.py
+      - .github/scripts/tune_visual_detail_v2_round6.py
+      - .github/scripts/tune_visual_detail_v2_round7.py
+      - .github/workflows/visual_detail_v2_validate.yml
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  validate-detail-v2:
+    if: github.event_name == 'push' || github.head_ref == 'visual-detail-v2-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: visual-detail-v2-dev
+          fetch-depth: 1
+      - name: Apply candidate
+        run: |
+          if ! grep -q 'visual_world_prediction_' include/shisei/brain.hpp; then
+            python3 .github/scripts/apply_visual_detail_v2.py
+          fi
+          if ! grep -q 'face_diag base=' tests/visual_detail_v2.cpp; then
+            python3 .github/scripts/diagnose_visual_detail_v2.py
+          fi
+          if ! grep -q 'kStableFeatureChannels' src/brain_core.cpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round3.py
+          fi
+          if ! grep -q 'kStableFeatureChannels = 16U' src/brain_core.cpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round4.py
+          fi
+          if ! grep -q 'fine_detail_error_energy' include/shisei/brain.hpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round5.py
+          fi
+          if ! grep -q 'visual_world_prediction_variance_' include/shisei/brain.hpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round6.py
+          fi
+          if ! grep -q 'kWorldSide = 96U' src/brain_core.cpp; then
+            python3 .github/scripts/tune_visual_detail_v2_round7.py
+          fi
+      - name: Build, test, benchmark and persist report
+        shell: bash
+        run: |
+          set +e
+          report=diagnostics/visual_detail_v2_latest.md
+          mkdir -p diagnostics
+          printf '# Visual Detail Cortex v2 validation\n\nsource_parent=%s\n' "$GITHUB_SHA" > "$report"
+
+          cmake -S . -B build-vd2 -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=ON > /tmp/config.log 2>&1
+          rc=$?
+          if [ $rc -eq 0 ]; then cmake --build build-vd2 --parallel 2 > /tmp/build.log 2>&1; rc=$?; fi
+          if [ $rc -eq 0 ]; then ctest --test-dir build-vd2 --output-on-failure > /tmp/ctest.log 2>&1; rc=$?; fi
+          {
+            echo; echo "test_rc=$rc"; echo '```'
+            [ -f /tmp/ctest.log ] && cat /tmp/ctest.log
+            if [ $rc -ne 0 ]; then
+              [ -f /tmp/build.log ] && tail -n 160 /tmp/build.log
+              [ -f /tmp/config.log ] && tail -n 100 /tmp/config.log
+            fi
+            echo '```'
+          } >> "$report"
+
+          if [ -x ./build-vd2/shisei_visual_detail_v2 ]; then
+            ./build-vd2/shisei_visual_detail_v2 > /tmp/vd2.log 2>&1
+            probe=$?
+            { echo; echo '## Fine-detail benchmark'; cat /tmp/vd2.log; } >> "$report"
+            if [ $rc -eq 0 ] && [ $probe -ne 0 ]; then rc=$probe; fi
+          fi
+
+          if [ $rc -eq 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          w=h=192; data=bytearray()
+          for y in range(h):
+              for x in range(w):
+                  q=42+((x//4+y//4)&1)*14
+                  if 35<x<157 and 35<y<157:
+                      r=150+((x*17+y*31)%23)
+                      g=72+((x*11+y*7)%17)
+                      b=58+((x*5+y*13)%19)
+                      data += bytes((r,g,b))
+                  else: data += bytes((q,q,q))
+          Path('/tmp/detail_perf.ppm').write_bytes(f'P6\n{w} {h}\n255\n'.encode()+data)
+          Path('/tmp/detail_perf.tsv').write_text('SEE\tdetail_perf.ppm\t80\nWAIT\t80\n')
+          PY
+            /usr/bin/time -v ./build-vd2/shisei_nursery --birth /tmp/vd2-full.chk 2>/tmp/birth.time >/tmp/birth.log
+            /usr/bin/time -v ./build-vd2/shisei_nursery --session /tmp/vd2-full.chk /tmp/detail_perf.tsv 2>/tmp/vision.time >/tmp/vision.log
+            perf=$?
+            {
+              echo; echo '## Full 100M performance'
+              grep '^World: visual frame' /tmp/vision.log
+              grep '^subjective_ms=' /tmp/vision.log
+              grep 'Maximum resident set size' /tmp/vision.time
+              grep 'Elapsed (wall clock) time' /tmp/vision.time
+            } >> "$report"
+            [ $perf -ne 0 ] && rc=$perf
+          fi
+
+          if [ $rc -eq 0 ]; then
+            git fetch --depth=1 origin refs/heads/life:refs/remotes/origin/life
+            git show origin/life:state/shisei.chk >/tmp/canonical.chk
+            before=$(sha256sum /tmp/canonical.chk|awk '{print $1}')
+            ./build-vd2/shisei_vision_v4_probe /tmp/canonical.chk >/tmp/life.log 2>&1
+            life_rc=$?
+            after=$(git show origin/life:state/shisei.chk|sha256sum|awk '{print $1}')
+            {
+              echo; echo '## Canonical life read-only'
+              cat /tmp/life.log
+              echo "canonical_unchanged=$([ "$before" = "$after" ] && echo true || echo false)"
+            } >> "$report"
+            if [ $life_rc -ne 0 ] || [ "$before" != "$after" ]; then rc=1; fi
+          fi
+
+          echo >> "$report"; echo "final_rc=$rc" >> "$report"
+          git config user.name 'Shisei Visual Builder'
+          git config user.email 'shisei-vision@users.noreply.github.com'
+          git add -- diagnostics/visual_detail_v2_latest.md
+          if [ $rc -eq 0 ]; then
+            git add -- include/shisei/brain.hpp src/brain_core.cpp src/brain_experience.cpp CMakeLists.txt tests/visual_detail_v2.cpp
+          fi
+          git diff --cached --check
+          if ! git diff --cached --quiet; then
+            git commit -m "$([ $rc -eq 0 ] && echo 'Visual Detail Cortex v2: gaze-stable detail and prediction error' || echo 'Record Visual Detail Cortex v2 validation failure')"
+            git push origin HEAD:refs/heads/visual-detail-v2-dev
+          fi
+          exit 0
