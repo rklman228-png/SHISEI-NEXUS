@@ -1,0 +1,89 @@
+name: Shisei Vision v4 48x48 PR Probe
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  full-brain-48x48:
+    if: github.head_ref == 'vision-v4-48x48-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply disposable 48x48 optic-nerve anatomy with sparse retinal ingress
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p=Path('include/shisei/config.hpp')
+          s=p.read_text()
+          old="std::uint32_t sensory_neurons = 4'096;"
+          new="std::uint32_t sensory_neurons = 38'912;"
+          assert old in s
+          p.write_text(s.replace(old,new,1))
+
+          p=Path('src/vision.cpp')
+          s=p.read_text()
+          old='for (std::uint16_t side = 24; side >= 2; --side) {'
+          new='for (std::uint16_t side = 48; side >= 2; --side) {'
+          assert old in s
+          p.write_text(s.replace(old,new,1))
+
+          p=Path('src/brain_core.cpp')
+          s=p.read_text()
+          old='''        if (ev.target >= cfg_.neurons) continue;\n        const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);'''
+          new='''        if (ev.target >= cfg_.neurons) continue;\n        // Retinal afferents are a sensory border, not recurrent cortex.\n        if (vision_.enabled() && ev.target >= vision_.sensory_begin() &&\n            ev.target < vision_.sensory_end()) continue;\n        const auto branch = static_cast<std::uint16_t>(ev.compartment % cfg_.dendrites_per_neuron);'''
+          assert old in s
+          s=s.replace(old,new,1)
+          old='''    const auto begin = network_.edge_begin(neuron);\n    const auto end = network_.edge_end(neuron);'''
+          new='''    const auto begin = network_.edge_begin(neuron);\n    auto end = network_.edge_end(neuron);\n    // A retinal ganglion afferent should not behave like a 1000-fanout cortical\n    // neuron. Keep a sparse feed-forward projection while preserving the full\n    // 48x48 optic-nerve identity and the unchanged 100M recurrent network.\n    if (vision_.enabled() && neuron >= vision_.sensory_begin() &&\n        neuron < vision_.sensory_end()) {\n        end = std::min<std::uint64_t>(end, begin + 96ULL);\n    }'''
+          assert old in s
+          p.write_text(s.replace(old,new,1))
+          PY
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSHISEI_BUILD_TESTS=OFF
+          cmake --build build --parallel 2 --target shisei_nursery
+      - name: Generate acuity stimulus
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          w=h=192; cx=cy=96; r=42; data=bytearray()
+          for y in range(h):
+            for x in range(w):
+              dx=x-cx; dy=y-cy
+              if dx*dx+dy*dy <= r*r:
+                shade=max(0,min(55,(cx-x)//2+(cy-y)//3)); data += bytes((min(255,190+shade),28,24))
+              else: data += bytes((218,218,218))
+          Path('/tmp/red_ball.ppm').write_bytes(f'P6\n{w} {h}\n255\n'.encode()+data)
+          Path('/tmp/session.tsv').write_text('SEE\tred_ball.ppm\t80\nWAIT\t80\n')
+          PY
+      - name: Birth disposable 100M brain
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v ./build/shisei_nursery --birth /tmp/shisei-v4.chk 2> /tmp/birth.time | tee /tmp/birth.log
+          grep 'Maximum resident set size' /tmp/birth.time
+          grep 'Elapsed (wall clock) time' /tmp/birth.time
+      - name: Present 48x48 scene and measure
+        shell: bash
+        working-directory: /tmp
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v "$GITHUB_WORKSPACE/build/shisei_nursery" --session /tmp/shisei-v4.chk /tmp/session.tsv 2> /tmp/vision.time | tee /tmp/vision.log
+          grep '^World: visual frame' /tmp/vision.log
+          grep '^subjective_ms=' /tmp/vision.log
+          grep 'Maximum resident set size' /tmp/vision.time
+          grep 'Elapsed (wall clock) time' /tmp/vision.time
+          aff=$(sed -n 's/.*active_afferents=\([0-9][0-9]*\).*/\1/p' /tmp/vision.log | head -1)
+          spikes=$(sed -n 's/.*retinal_spikes=\([0-9][0-9]*\).*/\1/p' /tmp/vision.log | head -1)
+          test -n "$aff" && test -n "$spikes" && test "$aff" -gt 0
+          echo "probe_active_afferents=$aff"
+          echo "probe_retinal_spikes=$spikes"
