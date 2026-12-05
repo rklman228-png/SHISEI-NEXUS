@@ -2,7 +2,28 @@
 
 **Шисэй** is an experimental continuously developing digital nervous system. The project deliberately does not hide a Transformer, pretrained language model, lookup-table chatbot or scripted personality behind a biological-looking shell.
 
-Current engine version: **0.7**.
+The current CMake project version is **2.2.0**. Some architecture notes and the original design description below refer to the earlier v0.7 milestone.
+
+## Project overview
+
+- C++20 event-driven neural simulation, with sparse synaptic state, structural plasticity, episodic memory, and sensorimotor exploration.
+- Visual processing and active vision probes; persistent checkpoints and a nursery/session interface.
+- Optional AMD HIP backend sources are available in `gpu/`; GPU integration is not a turnkey CMake build.
+- 15 regression test targets are registered in CMake. No claim of human-level intelligence, consciousness, or acquired natural language is made.
+
+## Build and regression tests
+
+Requires CMake 3.20+ and a C++20 compiler.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
+```
+
+[CI history](../../actions/workflows/ci.yml) · [Architecture](docs/ARCHITECTURE.md) · [Development protocol](docs/DEVELOPMENT_PROTOCOL.md) · [Historical visual validation](diagnostics/v4_validation_latest.md)
+
+The latest inspected main-branch CI run on 5 December 2026 failed; earlier runs succeeded. The cause could not be established from the available logs. Historical validation is not proof that the current revision passes. This repository does not currently declare a source-code license; review licensing and private data before any public release.
 
 ## Non-negotiable rule: experience, not answer injection
 
